@@ -27,7 +27,7 @@ header in one .c file to create the implementation.
 
 int main(void)
 {
-    // Create the context. soundbank_data must not be freed or anything as it will be used as long as the context is
+    // Create the context. soundbank_data must not be freed as it will be used as long as the context is
     miniorg_context ctx;
     if (miniorg_init(&ctx, soundbank_data, sizeof(soundbank_data), 44100) != MINIORG_RESULT_SUCCESS)
     {
@@ -54,9 +54,9 @@ int main(void)
 
 There are some extra preprocessor definitions you can define to change the functionality of the library:
 
-Define `MINIORG_NO_INTERPOLATION` to disable interpolation in the sound mixer (faster, but results in worse sound quality).
-Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
-Define `MINIORG_USE_STDINT` to use stdint.h for the integer types. This is recommended if your compiler/environment supports it.
+- Define `MINIORG_NO_INTERPOLATION` to disable interpolation in the sound mixer (faster, but results in worse sound quality).
+- Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
+- Define `MINIORG_USE_STDINT` to use stdint.h for the integer types. This is recommended if your compiler/environment supports it.
 
 You must make sure the definitions are consistent each time the library is `#include`d.
 It is recommended to define them in your compiler flags (as in `-DMINIORG_...`).
