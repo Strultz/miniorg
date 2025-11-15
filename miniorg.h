@@ -4,12 +4,15 @@
 
 ## Description
 
-miniorg.h is a tiny ANSI C library for reading and decoding Organya music (.org files). It does not use the standard library at all.
+miniorg.h is a tiny ANSI C library for reading and decoding Organya music (.org files).
 
 Organya is a sequenced music format created in 1999 by [Studio Pixel](https://studiopixel.jp/) and used in games such as
 [Cave Story](https://www.cavestory.org/game-info/about-cave-story.php),
 [Azarashi (2001 version)](https://www.cavestory.org/pixels-works/azarashi.php),
 [STARGAZER](http://www5b.biglobe.ne.jp/~kiss-me/aji/star/), and more.
+
+The library does not use floating point arithmetic, or allocate any memory. In fact, it does not use libc at all,
+and can be cleanly compiled with `-std=c89 -Wall -Wextra -Wpedantic -Werror -nostdlib`.
 
 ## Usage
 
@@ -32,19 +35,19 @@ int main(void)
         return 1;
     }
     
-    // soundbank_data must not be freed as it will be used as long as the context is, or until another song is loaded
+    // song_data must not be freed as it will be used as long as the context is, or until another song is loaded
     if (miniorg_read(&ctx, song_data, sizeof(song_data)) != MINIORG_RESULT_SUCCESS)
     {
         // Handle the error here
-        return -1;
+        return 1;
     }
 
     // Generate samples (which would then be output to an audio player, or a .wav file, or etc.)
-    // The size of output_buffer should be a multiple of 4 (sizeof(int16) * 2)
+    // The size of output_buffer should be a multiple of 4 (sizeof(int16) * 2).
     miniorg_render(&ctx, (miniorg_int16 *)output_buffer, sizeof(output_buffer));
 
     // You do not have to deinitialize the context, however...
-    // If you allocated soundbank_data or song_data and are done using the context, you can free those once you are done with the context.
+    // If you allocated soundbank_data or song_data dynamically, you should free those once you are done using the context.
     return 0;
 }
 ```
@@ -849,6 +852,7 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
 
     ctx->play_position = 0;
     ctx->sample_rate = rate;
+    ctx->tick_timer = 0;
 
     /* Note, user BETTER NOT FREE song_data!!!! We still read from it until you call uninit (or load another file)... */
     return MINIORG_RESULT_SUCCESS;
@@ -999,6 +1003,11 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
     if (!ctx || !output)
     {
         return MINIORG_RESULT_INVALID_ARGS;
+    }
+    
+    if (ctx->tick_timer == 0)
+    {
+        return MINIORG_RESULT_INVALID_DATA;
     }
 
     /* We output s16 * 2 for each sample */
