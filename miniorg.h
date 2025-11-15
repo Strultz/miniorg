@@ -1,8 +1,8 @@
-/* miniorg.h v1.0.0
+/* miniorg v1.0.0
 
-# miniorg.h
+# miniorg
 
-**miniorg.h** is a tiny ANSI C library for reading and decoding Organya music (.org files).
+**miniorg** is a tiny ANSI C library for reading and decoding Organya music (.org files).
 
 Organya is a sequenced music format created in 1999 by [Studio Pixel](https://studiopixel.jp/) and used in games such as
 [Cave Story](https://www.cavestory.org/game-info/about-cave-story.php),
