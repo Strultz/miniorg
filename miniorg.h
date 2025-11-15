@@ -145,7 +145,7 @@ typedef struct
     /* For whatever reason, it's saved like arrays for each of the values individually
      * As in: Every position (in order from left to right), then every pitch, then every length, etc...
      * It's not stored this way in memory, so I am unsure why it's saved like this */
-    miniorg_uint32 *event_position;
+    miniorg_int32 *event_position;
     miniorg_uint8 *event_pitch;
     miniorg_uint8 *event_length;
     miniorg_uint8 *event_volume;
@@ -158,8 +158,8 @@ typedef struct
     miniorg_uint16 tempo_ms;
     miniorg_uint8 beats;
     miniorg_uint8 steps;
-    miniorg_uint32 repeat_start;
-    miniorg_uint32 repeat_end;
+    miniorg_int32 repeat_start;
+    miniorg_int32 repeat_end;
     miniorg_channel channels[MINIORG_CHANNEL_COUNT];
 }
 miniorg_song;
@@ -247,7 +247,9 @@ typedef struct
     miniorg_int8 gen_wave_data[MINIORG_GEN_WAVEFORMS_SIZE * MINIORG_MELODY_CHANNEL_COUNT];
 
     miniorg_song song;
-    miniorg_uint32 play_position;
+    
+    miniorg_int32 play_position;
+    
     miniorg_uint32 sample_rate;
     miniorg_uint32 tick_timer;
 }
@@ -282,7 +284,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
  * @param ctx Pointer to the miniorg_context structure
  * @param position New position to seek to
 **/
-MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_uint32 position);
+MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position);
 
 /**
  * Render samples of music playback.
@@ -798,8 +800,8 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
     ctx->tick_timer += ctx->sample_rate * ctx->song.tempo_ms / 1000;
 }
 
-#define MINIORG_READ_16(p) (miniorg_uint16) ((p)[0] | ((p)[1] << 8))
-#define MINIORG_READ_32(p) (miniorg_uint32) ((p)[0] | ((p)[1] << 8) | ((p)[2] << 16) | ((p)[3] << 24))
+#define MINIORG_READ_16(p) ((p)[0] | ((p)[1] << 8))
+#define MINIORG_READ_32(p) ((p)[0] | ((p)[1] << 8) | ((p)[2] << 16) | ((p)[3] << 24))
 
 /* Api */
 MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint8 *soundbank_data, miniorg_uint32 soundbank_size, miniorg_uint32 rate)
@@ -834,7 +836,7 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
             return MINIORG_RESULT_INVALID_DATA;
         }
 
-        ctx->percussion_samples[i].sample_size = MINIORG_READ_32(&soundbank_data[offset]);
+        ctx->percussion_samples[i].sample_size = (miniorg_uint32) MINIORG_READ_32(&soundbank_data[offset]);
         offset += 4;
 
         /* We also need to check if this is too long */
@@ -877,7 +879,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
      * Also, we can be sure about reading up until we start reading events (because of the size check above) */
     offset = 0;
 
-    if (MINIORG_READ_32(&song_data[offset]) != 0x2D67724F) /* This should always be "Org-" */
+    if ((miniorg_uint32) MINIORG_READ_32(&song_data[offset]) != 0x2D67724F) /* This should always be "Org-" */
     {
         /* Yeah, this is not an org, get out of here */
         return MINIORG_RESULT_INVALID_DATA;
@@ -894,22 +896,22 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
     }
 
     /* This is a (seemingly) normal file, let's start reading */
-    ctx->song.tempo_ms = MINIORG_READ_16(&song_data[offset]); offset += 2;
+    ctx->song.tempo_ms = (miniorg_uint16) MINIORG_READ_16(&song_data[offset]); offset += 2;
     ctx->song.beats = song_data[offset]; ++offset;
     ctx->song.steps = song_data[offset]; ++offset;
-    ctx->song.repeat_start = MINIORG_READ_32(&song_data[offset]); offset += 4;
-    ctx->song.repeat_end = MINIORG_READ_32(&song_data[offset]); offset += 4;
+    ctx->song.repeat_start = (miniorg_int32) MINIORG_READ_32(&song_data[offset]); offset += 4;
+    ctx->song.repeat_end = (miniorg_int32) MINIORG_READ_32(&song_data[offset]); offset += 4;
 
     /* Okay, now we read the channel headers. There should always be 16 channels (8 melody, 8 percussion) */
     for (i = 0; i < MINIORG_CHANNEL_COUNT; ++i)
     {
-        ctx->song.channels[i].finetune = MINIORG_READ_16(&song_data[offset]); offset += 2; /* This value is weird */
+        ctx->song.channels[i].finetune = (miniorg_uint16) MINIORG_READ_16(&song_data[offset]); offset += 2; /* This value is weird */
         ctx->song.channels[i].instrument = song_data[offset]; ++offset;
 
         /* Org-01 doesn't have this option, but there's still a byte here in the file structure */
         ctx->song.channels[i].pizzicato = (version > 1 ? song_data[offset] : 0); ++offset;
 
-        ctx->song.channels[i].event_count = MINIORG_READ_16(&song_data[offset]); offset += 2;
+        ctx->song.channels[i].event_count = (miniorg_uint16) MINIORG_READ_16(&song_data[offset]); offset += 2;
     }
 
     /* Okay, event time */
@@ -921,7 +923,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
             return MINIORG_RESULT_INVALID_DATA;
         }
 
-        ctx->song.channels[i].event_position = (miniorg_uint32 *) &song_data[offset];
+        ctx->song.channels[i].event_position = (miniorg_int32 *) &song_data[offset];
         offset += 4 * ctx->song.channels[i].event_count;
 
         ctx->song.channels[i].event_pitch = (miniorg_uint8 *) &song_data[offset];
@@ -950,7 +952,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
 #undef MINIORG_READ_16
 #undef MINIORG_READ_32
 
-MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_uint32 position)
+MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
 {
     miniorg_uint32 i, j;
 
@@ -968,7 +970,7 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_uint32 position)
 
         for (j = 0; j < ctx->song.channels[i].event_count; ++j)
         {
-            if (ctx->play_position <= ctx->song.channels[i].event_position[j])
+            if (position <= ctx->song.channels[i].event_position[j])
             {
                 ctx->melody_channels[i].index = j;
                 break;
@@ -983,7 +985,7 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_uint32 position)
 
         for (j = 0; j < ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + i].event_count; ++j)
         {
-            if (ctx->play_position <= ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + i].event_position[j])
+            if (position <= ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + i].event_position[j])
             {
                 ctx->percussion_channels[i].index = j;
                 break;
