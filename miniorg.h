@@ -2,9 +2,7 @@
 
 # miniorg.h
 
-## Description
-
-miniorg.h is a tiny ANSI C library for reading and decoding Organya music (.org files).
+**miniorg.h** is a tiny ANSI C library for reading and decoding Organya music (.org files).
 
 Organya is a sequenced music format created in 1999 by [Studio Pixel](https://studiopixel.jp/) and used in games such as
 [Cave Story](https://www.cavestory.org/game-info/about-cave-story.php),
@@ -56,7 +54,7 @@ There are some extra preprocessor definitions you can define to change the funct
 
 - Define `MINIORG_NO_INTERPOLATION` to disable interpolation in the sound mixer (faster, but results in worse sound quality).
 - Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
-- Define `MINIORG_USE_STDINT` to use stdint.h for the integer types. This is recommended if your compiler/environment supports it.
+- Define `MINIORG_USE_STDINT` to use `stdint.h` for the integer types. This is recommended if your compiler/environment supports it.
 
 You must make sure the definitions are consistent each time the library is `#include`d.
 It is recommended to define them in your compiler flags (as in `-DMINIORG_...`).
