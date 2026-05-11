@@ -50,9 +50,10 @@ int main(void)
 
 There are some extra preprocessor definitions you can define to change the functionality of the library:
 
-- Define `MINIORG_NO_INTERPOLATION` to disable interpolation in the sound mixer (faster, but results in worse sound quality).
-- Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
 - Define `MINIORG_USE_STDINT` to use `stdint.h` for the integer types. This is recommended if your compiler/environment supports it.
+- Define `MINIORG_FAST_INTERPOLATION` to use a faster interpolation algorithm (faster, but results in worse sound quality).
+- Define `MINIORG_NO_INTERPOLATION` to disable interpolation entirely (faster, but results in very poor sound quality).
+- Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
 
 You must make sure the definitions are consistent each time the library is `#include`d.
 It is recommended to define them in your compiler flags (as in `-DMINIORG_...`).
