@@ -51,10 +51,10 @@ int main(void)
 ```
 
 There are some extra preprocessor definitions you can define to change the functionality of the library:
-
-- Define `MINIORG_NO_INTERPOLATION` to disable interpolation in the sound mixer (faster, but results in worse sound quality).
-- Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
 - Define `MINIORG_USE_STDINT` to use `stdint.h` for the integer types. This is recommended if your compiler/environment supports it.
+- Define `MINIORG_FAST_INTERPOLATION` to use a faster interpolation algorithm (faster, but results in worse sound quality).
+- Define `MINIORG_NO_INTERPOLATION` to disable interpolation entirely (faster, but results in very poor sound quality).
+- Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
 
 You must make sure the definitions are consistent each time the library is `#include`d.
 It is recommended to define them in your compiler flags (as in `-DMINIORG_...`).
@@ -121,7 +121,7 @@ typedef char miniorg_char;
 /* This MUST MATCH the values in miniorg_shift_table */
 #define MINIORG_GEN_WAVEFORMS_SIZE          (256 + 128 + 64 + 32 + 16 + 8)
 
-/* Only used if MINIORG_NO_INTERPOLATION is not defined */
+/* Only used if MINIORG_NO_INTERPOLATION and MINIORG_FAST_INTERPOLATION are not defined */
 #define MINIORG_SOUND_BUFFER_SIZE           4
 
 /* Structs */
@@ -194,7 +194,7 @@ typedef struct
     miniorg_uint32 volume_ticks;
     miniorg_bool played_before;
 #endif
-#ifndef MINIORG_NO_INTERPOLATION
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
     miniorg_int16 buffer[4];
     miniorg_uint8 silence_timer;
     miniorg_uint8 buffer_position;
@@ -307,7 +307,7 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
 
 MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *output)
 {
-#ifndef MINIORG_NO_INTERPOLATION
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
     miniorg_uint32 i;
     miniorg_uint32 last_position;
     miniorg_uint32 difference;
@@ -317,10 +317,13 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
     miniorg_int32 sample_a, sample_b, sample_c, sample_d;
     miniorg_int32 c0, c1, c2, c3;
     miniorg_uint32 t0, t1, t2;
+#elif !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
+    miniorg_uint32 wrapped_position;
+    miniorg_int32 sample_last;
 #endif
     miniorg_int32 sample;
 
-#ifdef MINIORG_NO_INTERPOLATION
+#if defined(MINIORG_NO_INTERPOLATION) || defined(MINIORG_FAST_INTERPOLATION)
     if (sound->playing)
 #else
     if (sound->playing || sound->silence_timer > 0)
@@ -339,14 +342,33 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
         }
 #endif
 
-        /* No interpolation is faster but it has a crunchy sound */
-#ifdef MINIORG_NO_INTERPOLATION
+        /* No interpolation is fastest but it has a crunchy sound */
+#if defined(MINIORG_NO_INTERPOLATION)
         sample = (sound->sample_signed
                 ? ((miniorg_int8 *) sound->sample)[sound->position]
-                : (miniorg_int8)(((miniorg_uint8 *) sound->sample)[sound->position] - 0x80)) << 8;
+                : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[sound->position] - 0x80)) << 8;
+#elif defined(MINIORG_FAST_INTERPOLATION)
+        /* Linear interpolation is faster but lower quality */
+        if (sound->loops == -1 || sound->loops > 0)
+        {
+            wrapped_position = sound->position == 0 ? sound->sample_size - 1 : sound->position - 1;
+            sample_last = sound->sample_signed
+                    ? ((miniorg_int8 *) sound->sample)[wrapped_position]
+                    : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[wrapped_position] - 0x80);
+        }
+        else
+        {
+            sample_last = sound->position == 0 ? 0 : (sound->sample_signed
+                    ? ((miniorg_int8 *) sound->sample)[sound->position - 1]
+                    : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[sound->position - 1] - 0x80));
+        }
+
+        sample = sound->sample_signed
+                ? ((miniorg_int8 *) sound->sample)[sound->position]
+                : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[sound->position] - 0x80);
+
+        sample = ((sample_last * (0x10000 - (miniorg_int32) sound->sub_position)) >> 8) + ((sample * (miniorg_int32) sound->sub_position) >> 8);
 #else
-        /* TODO: Add an option here for Linear interpolation
-         * It's faster than the (more accurate) Lagrange interpolation, while keeping a similar sound */
         margin = sound->buffer_position - 2;
 
 #define MINIORG_MOD_CLAMP(a, x, y) ((a) >= (x) ? (a) - (x) : ((a) < (y) ? ((a) - (y)) + (x) : (a)))
@@ -377,14 +399,14 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
         output[1] += (sample * sound->volume_right) >> 15;
 
         /* Increment sample position */
-#ifndef MINIORG_NO_INTERPOLATION
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
         last_position = sound->position;
 #endif
         sound->sub_position += sound->position_increment;
         sound->position += sound->sub_position >> 16;
         sound->sub_position &= 0xFFFF;
 
-#ifndef MINIORG_NO_INTERPOLATION
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
         /* Update the buffer with new sample data.
          * Doing it this way prevents clicking when starting/stopping the sample */
         if (sound->position > last_position)
@@ -457,7 +479,7 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
 MINIORG_PRIVATE void miniorg_stop_sound(miniorg_sound *sound)
 {
     sound->playing = MINIORG_FALSE;
-#ifndef MINIORG_NO_INTERPOLATION
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
     sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE;
 #endif
 }
@@ -468,7 +490,7 @@ MINIORG_PRIVATE void miniorg_play_sound(miniorg_sound *sound, miniorg_int16 loop
     {
         sound->position = 0;
 
-#ifndef MINIORG_NO_INTERPOLATION
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
         if (sound->silence_timer == 0)
         {
             sound->sub_position = 0;
@@ -599,7 +621,7 @@ MINIORG_PRIVATE void miniorg_init_sound(miniorg_sound *sound, const void *data, 
     sound->volume_ticks = 0;
 #endif
 
-#ifndef MINIORG_NO_INTERPOLATION
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
     for (sound->buffer_position = 0; sound->buffer_position < MINIORG_SOUND_BUFFER_SIZE; ++sound->buffer_position)
     {
         sound->buffer[sound->buffer_position] = 0;
