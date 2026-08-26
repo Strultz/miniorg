@@ -1,4 +1,4 @@
-/* miniorg v1.0.0
+/* miniorg v1.0.1-dev
 
 # miniorg
 
@@ -32,7 +32,7 @@ int main(void)
         // Handle the error here
         return 1;
     }
-    
+
     // song_data must not be freed as it will be used as long as the context is, or until another song is loaded
     if (miniorg_read(&ctx, song_data, sizeof(song_data)) != MINIORG_RESULT_SUCCESS)
     {
@@ -124,6 +124,10 @@ typedef char miniorg_char;
 /* Only used if MINIORG_NO_INTERPOLATION and MINIORG_FAST_INTERPOLATION are not defined */
 #define MINIORG_SOUND_BUFFER_SIZE           4
 
+#ifndef MINIORG_SCRATCH_LENGTH
+    #define MINIORG_SCRATCH_LENGTH   0x1000 /* Results in 4 * 1024 = 4 KB */
+#endif
+
 /* Structs */
 typedef enum
 {
@@ -142,7 +146,7 @@ typedef struct
     miniorg_bool pizzicato;
     miniorg_uint16 event_count;
 
-    /* For whatever reason, it's saved like arrays for each of the values individually
+    /* For whatever reason, it's saved in a structure of arrays layout
      * As in: Every position (in order from left to right), then every pitch, then every length, etc...
      * It's not stored this way in memory, so I am unsure why it's saved like this */
     miniorg_int32 *event_position;
@@ -167,7 +171,6 @@ miniorg_song;
 typedef struct
 {
     const void *sample;
-    miniorg_bool sample_signed;
     miniorg_uint32 sample_size;
 
     miniorg_uint32 output_rate;
@@ -176,6 +179,8 @@ typedef struct
     miniorg_uint16 volume;
     miniorg_uint16 panning_left;
     miniorg_uint16 panning_right;
+
+    miniorg_bool sample_signed;
 
     /* Playback stuff */
     miniorg_bool playing;
@@ -195,8 +200,8 @@ typedef struct
     miniorg_bool played_before;
 #endif
 #if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
-    miniorg_int16 buffer[4];
     miniorg_uint8 silence_timer;
+    miniorg_int16 buffer[4];
     miniorg_uint8 buffer_position;
 #endif
 }
@@ -247,9 +252,9 @@ typedef struct
     miniorg_int8 gen_wave_data[MINIORG_GEN_WAVEFORMS_SIZE * MINIORG_MELODY_CHANNEL_COUNT];
 
     miniorg_song song;
-    
+
     miniorg_int32 play_position;
-    
+
     miniorg_uint32 sample_rate;
     miniorg_uint32 tick_timer;
 }
@@ -305,30 +310,45 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
 
 #ifdef MINIORG_IMPLEMENTATION
 
-MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *output)
-{
-#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
-    miniorg_uint32 i;
-    miniorg_uint32 last_position;
-    miniorg_uint32 difference;
+#define MINIORG_MIN(X, Y) ((X) < (Y) ? (X) : (Y))
 
-    miniorg_int32 margin;
-
-    miniorg_int32 sample_a, sample_b, sample_c, sample_d;
-    miniorg_int32 c0, c1, c2, c3;
-    miniorg_uint32 t0, t1, t2;
-#elif !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
-    miniorg_uint32 wrapped_position;
-    miniorg_int32 sample_last;
+#ifdef __GNUC__
+    #define MINIORG_HOT __attribute__((hot))
+#else
+    #define MINIORG_HOT
 #endif
-    miniorg_int32 sample;
+
+MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *output, miniorg_uint32 output_count)
+{
+    miniorg_uint32 i;
+
+    for (i = 0; i < output_count; ++i)
+    {
+#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
+        miniorg_uint32 j;
+        miniorg_uint32 last_position;
+        miniorg_uint32 difference;
+
+        miniorg_int32 margin;
+
+        miniorg_int32 sample_a, sample_b, sample_c, sample_d;
+        miniorg_int32 c0, c1, c2, c3;
+        miniorg_uint32 t0, t1, t2;
+#elif !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
+        miniorg_uint32 wrapped_position;
+        miniorg_int32 sample_last;
+#endif
+        miniorg_int32 sample;
 
 #if defined(MINIORG_NO_INTERPOLATION) || defined(MINIORG_FAST_INTERPOLATION)
-    if (sound->playing)
+        if (!sound->playing)
 #else
-    if (sound->playing || sound->silence_timer > 0)
+        if (!sound->playing && sound->silence_timer == 0)
 #endif
-    {
+        {
+            break;
+        }
+
         /* Volume ramp prevents a click when it changes */
 #ifndef MINIORG_NO_VOLUME_RAMP
         sound->played_before = MINIORG_TRUE;
@@ -387,7 +407,7 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
         t0 = sound->sub_position;
         t1 = (t0 * t0) >> 16;
         t2 = (t1 * t0) >> 16;
-        
+
 #define MINIORG_MUL(c, t) ((((c) >> 16) * (t)) + (((c) & 0xFFFF) * (t) >> 16))
         sample = MINIORG_MUL(c3, t2) + MINIORG_MUL(c2, t1) + MINIORG_MUL(c1, t0) + c0;
 #undef MINIORG_MUL
@@ -395,8 +415,8 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
 #endif
 
         /* Mix and write out */
-        output[0] += (sample * sound->volume_left) >> 15;
-        output[1] += (sample * sound->volume_right) >> 15;
+        output[i * 2 + 0] += (sample * sound->volume_left) >> 15;
+        output[i * 2 + 1] += (sample * sound->volume_right) >> 15;
 
         /* Increment sample position */
 #if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
@@ -413,7 +433,7 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
         {
             difference = sound->position - last_position;
 
-            for (i = 0; i < difference; ++i)
+            for (j = 0; j < difference; ++j)
             {
                 sound->buffer_position = (sound->buffer_position + 1) % MINIORG_SOUND_BUFFER_SIZE;
 
@@ -421,12 +441,12 @@ MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *o
                 {
                     sound->buffer[sound->buffer_position] = (
                             sound->sample_signed
-                            ? ((miniorg_int8 *) sound->sample)[(last_position + i) % sound->sample_size]
-                            : (miniorg_int8)(((miniorg_uint8 *) sound->sample)[(last_position + i) % sound->sample_size] - 0x80)
+                            ? ((miniorg_int8 *) sound->sample)[(last_position + j) % sound->sample_size]
+                            : (miniorg_int8)(((miniorg_uint8 *) sound->sample)[(last_position + j) % sound->sample_size] - 0x80)
                     ) << 8;
 
                     /* Check if it ended */
-                    if (last_position + i >= sound->sample_size)
+                    if (last_position + j >= sound->sample_size)
                     {
                         if (sound->loops > 0)
                         {
@@ -686,6 +706,7 @@ MINIORG_PRIVATE void miniorg_init_channels(miniorg_context *ctx)
     }
 }
 
+#define MINIORG_LE32A(a, i) (a)[i] /* TODO */
 MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
 {
     static const miniorg_int16 frequency_table[12] = {262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494};
@@ -699,7 +720,7 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         index = ctx->melody_channels[channel].index;
 
         if (index < ctx->song.channels[channel].event_count
-        && ctx->song.channels[channel].event_position[index] == ctx->play_position)
+        && MINIORG_LE32A(ctx->song.channels[channel].event_position, index) == ctx->play_position)
         {
             if (ctx->song.channels[channel].event_pitch[index] != MINIORG_PROPERTY_NOT_USED)
             {
@@ -782,7 +803,7 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         index = ctx->percussion_channels[channel].index;
 
         if (index < ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_count
-        && ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_position[index] == ctx->play_position)
+        && MINIORG_LE32A(ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_position, index) == ctx->play_position)
         {
             if (ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_pitch[index] != MINIORG_PROPERTY_NOT_USED)
             {
@@ -966,7 +987,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
 
     /* Reset playback */
     miniorg_seek(ctx, 0);
-    ctx->tick_timer = 1;
+    ctx->tick_timer = 0;
 
     return MINIORG_RESULT_SUCCESS;
 }
@@ -992,7 +1013,7 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
 
         for (j = 0; j < ctx->song.channels[i].event_count; ++j)
         {
-            if (position <= ctx->song.channels[i].event_position[j])
+            if (position <= MINIORG_LE32A(ctx->song.channels[i].event_position, j))
             {
                 ctx->melody_channels[i].index = j;
                 break;
@@ -1007,7 +1028,7 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
 
         for (j = 0; j < ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + i].event_count; ++j)
         {
-            if (position <= ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + i].event_position[j])
+            if (position <= MINIORG_LE32A(ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + i].event_position, j))
             {
                 ctx->percussion_channels[i].index = j;
                 break;
@@ -1015,57 +1036,68 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
         }
     }
 }
+#undef MINIORG_LE32A
 
 MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *output, miniorg_uint32 size)
 {
-    miniorg_uint32 i, j, k;
+    miniorg_uint32 i, j;
     miniorg_uint32 samples;
-    miniorg_int32 buffer[2];
+    miniorg_int16 *output_ptr;
+    miniorg_int32 buffer[MINIORG_SCRATCH_LENGTH] = {0};
 
     if (!ctx || !output)
     {
         return MINIORG_RESULT_INVALID_ARGS;
     }
-    
-    if (ctx->tick_timer == 0)
-    {
-        return MINIORG_RESULT_INVALID_DATA;
-    }
 
     /* We output s16 * 2 for each sample */
     samples = size / 4;
+    output_ptr = output;
 
-    for (i = 0; i < samples; ++i)
+    while (samples > 0)
     {
-        /* Clear them first */
-        buffer[0] = 0;
-        buffer[1] = 0;
+        miniorg_uint32 next_samples = MINIORG_MIN(samples, MINIORG_MIN(ctx->tick_timer, MINIORG_SCRATCH_LENGTH / 2));
 
         /* Tick the player */
-        if (--ctx->tick_timer == 0)
+        if (ctx->tick_timer == 0)
         {
             miniorg_tick_player(ctx);
         }
 
+        ctx->tick_timer -= next_samples;
+
         /* Melody sounds */
-        for (j = 0; j < MINIORG_MELODY_CHANNEL_COUNT; ++j)
+        for (i = 0; i < MINIORG_MELODY_CHANNEL_COUNT; ++i)
         {
-            for (k = 0; k < MINIORG_OCTAVE_COUNT; ++k)
+            for (j = 0; j < MINIORG_OCTAVE_COUNT; ++j)
             {
-                miniorg_sound_render(&ctx->melody_channels[j].sounds[k][0], buffer);
-                miniorg_sound_render(&ctx->melody_channels[j].sounds[k][1], buffer);
+                miniorg_sound_render(&ctx->melody_channels[i].sounds[j][0], buffer, next_samples);
+                miniorg_sound_render(&ctx->melody_channels[i].sounds[j][1], buffer, next_samples);
             }
         }
 
         /* Percussion sounds */
-        for (j = 0; j < MINIORG_PERCUSSION_CHANNEL_COUNT; ++j)
+        for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT; ++i)
         {
-            miniorg_sound_render(&ctx->percussion_channels[j].sound, buffer);
+            miniorg_sound_render(&ctx->percussion_channels[i].sound, buffer, next_samples);
         }
 
         /* Write out */
-        output[i * 2 + 0] = buffer[0] < -0x8000 ? -0x8000 : buffer[0] > 0x7FFF ? 0x7FFF : buffer[0];
-        output[i * 2 + 1] = buffer[1] < -0x8000 ? -0x8000 : buffer[1] > 0x7FFF ? 0x7FFF : buffer[1];
+        for (i = 0; i < next_samples; ++i)
+        {
+            miniorg_int32 mix_l = buffer[i * 2 + 0];
+            miniorg_int32 mix_r = buffer[i * 2 + 1];
+
+            /* We can also clear the buffer here */
+            buffer[i * 2 + 0] = 0;
+            buffer[i * 2 + 1] = 0;
+
+            output_ptr[i * 2 + 0] = mix_l < -0x8000 ? -0x8000 : mix_l > 0x7FFF ? 0x7FFF : mix_l;
+            output_ptr[i * 2 + 1] = mix_r < -0x8000 ? -0x8000 : mix_r > 0x7FFF ? 0x7FFF : mix_r;
+        }
+
+        samples -= next_samples;
+        output_ptr += next_samples * 2;
     }
 
     return MINIORG_RESULT_SUCCESS;
@@ -1075,7 +1107,7 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
 
 /*
 
-Copyright (c) 2025 Strultz
+Copyright (c) 2026 Strultz
 
 This software is provided 'as-is', without any express or implied
 warranty. In no event will the authors be held liable for any damages
