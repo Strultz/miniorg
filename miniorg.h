@@ -41,6 +41,7 @@ int main(void)
     }
 
     // Generate samples (which would then be output to an audio player, or a .wav file, or etc.)
+    // Generate samples (which would then be output to an audio player, or a .wav file, or etc.)
     // The size of output_buffer should be a multiple of 4 (sizeof(int16) * 2).
     miniorg_render(&ctx, (miniorg_int16 *)output_buffer, sizeof(output_buffer));
 
@@ -125,7 +126,7 @@ typedef char miniorg_char;
 #define MINIORG_SOUND_BUFFER_SIZE           4
 
 #ifndef MINIORG_SCRATCH_LENGTH
-    #define MINIORG_SCRATCH_LENGTH   0x1000 /* Results in 4 * 1024 = 4 KB */
+    #define MINIORG_SCRATCH_LENGTH   0x400 /* Results in 4 * 1024 = 4 KB */
 #endif
 
 /* Structs */
