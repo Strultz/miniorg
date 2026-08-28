@@ -694,7 +694,7 @@ MINIORG_PRIVATE void miniorg_init_channels(miniorg_context *ctx)
     static const miniorg_int16 percussion_table[MINIORG_PERCUSSION_CHANNEL_COUNT] = {0, 2, 5, 6, 4, 8};
 #endif
 
-    miniorg_uint32 i, j;
+    miniorg_uint32 i;
     miniorg_uint32 channel;
     miniorg_uint16 loops;
 
