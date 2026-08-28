@@ -118,11 +118,10 @@ typedef char miniorg_char;
 #define MINIORG_MIN_SOUNDBANK_SIZE          (MINIORG_WAVE_TABLE_SIZE + (MINIORG_PERCUSSION_COUNT * 4))
 #define MINIORG_EVENT_SIZE                  8
 
-/* This MUST MATCH the values in miniorg_shift_table */
-#define MINIORG_GEN_WAVEFORMS_SIZE          (256 + 128 + 64 + 32 + 16 + 8)
-
 /* Only used if MINIORG_NO_INTERPOLATION and MINIORG_FAST_INTERPOLATION are not defined */
 #define MINIORG_SOUND_BUFFER_SIZE           4
+
+#define MINIORG_COMMENT_FIELD_LENGTH        0x20
 
 #ifndef MINIORG_SCRATCH_LENGTH
     #define MINIORG_SCRATCH_LENGTH          0x400 /* Results in 4 * 1024 = 4 KB */
@@ -149,13 +148,23 @@ typedef struct
     /* For whatever reason, it's saved in a structure of arrays layout
      * As in: Every position (in order from left to right), then every pitch, then every length, etc...
      * It's not stored this way in memory, so I am unsure why it's saved like this */
-    miniorg_int32 *event_position;
+    miniorg_uint8 *event_position;
     miniorg_uint8 *event_pitch;
     miniorg_uint8 *event_length;
     miniorg_uint8 *event_volume;
     miniorg_uint8 *event_panning;
 }
 miniorg_channel;
+
+typedef struct miniorg_comments
+{
+    char name[MINIORG_COMMENT_FIELD_LENGTH + 1];
+    char artist[MINIORG_COMMENT_FIELD_LENGTH + 1];
+    char version[MINIORG_COMMENT_FIELD_LENGTH + 1];
+    char *text;
+    miniorg_bool open_comments;
+}
+miniorg_comments;
 
 typedef struct
 {
@@ -165,6 +174,7 @@ typedef struct
     miniorg_int32 repeat_start;
     miniorg_int32 repeat_end;
     miniorg_channel channels[MINIORG_CHANNEL_COUNT];
+    miniorg_comments comments;
 }
 miniorg_song;
 
@@ -180,11 +190,14 @@ typedef struct
     miniorg_uint16 panning_left;
     miniorg_uint16 panning_right;
 
+    miniorg_uint16 sample_shift;
     miniorg_bool sample_signed;
 
     /* Playback stuff */
     miniorg_bool playing;
-    miniorg_int16 loops;
+    miniorg_bool looping;
+    miniorg_uint16 loop_count;
+    miniorg_uint16 loops;
 
     miniorg_uint32 position;
     miniorg_uint32 sub_position;
@@ -199,10 +212,13 @@ typedef struct
     miniorg_uint32 volume_ticks;
     miniorg_bool played_before;
 #endif
+#if !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
+    miniorg_bool has_looped;
+#endif
 #if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
     miniorg_uint8 silence_timer;
-    miniorg_int16 buffer[4];
     miniorg_uint8 buffer_position;
+    miniorg_int16 buffer[4];
 #endif
 }
 miniorg_sound;
@@ -248,8 +264,6 @@ typedef struct
     /* 100 * 256 bytes */
     const miniorg_int8 *wave_table;
     miniorg_percussion_sample percussion_samples[MINIORG_PERCUSSION_COUNT];
-
-    miniorg_int8 gen_wave_data[MINIORG_GEN_WAVEFORMS_SIZE * MINIORG_MELODY_CHANNEL_COUNT];
 
     miniorg_song song;
 
@@ -310,6 +324,11 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
 
 #ifdef MINIORG_IMPLEMENTATION
 
+#define MINIORG_READ_16(p) ((p)[0] | ((p)[1] << 8))
+#define MINIORG_READ_32(p) ((p)[0] | ((p)[1] << 8) | ((p)[2] << 16) | ((p)[3] << 24))
+
+#define MINIORG_LE32A(a, i) ((miniorg_int32) MINIORG_READ_32(&(a)[(i) * 4]))
+
 #define MINIORG_MIN(X, Y) ((X) < (Y) ? (X) : (Y))
 
 #ifdef __GNUC__
@@ -335,9 +354,9 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
         miniorg_int32 c0, c1, c2, c3;
         miniorg_uint32 t0, t1, t2;
 #elif !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
-        miniorg_uint32 wrapped_position;
         miniorg_int32 sample_last;
 #endif
+        miniorg_uint32 wrapped_position;
         miniorg_int32 sample;
 
 #if defined(MINIORG_NO_INTERPOLATION) || defined(MINIORG_FAST_INTERPOLATION)
@@ -364,28 +383,31 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
 
         /* No interpolation is fastest but it has a crunchy sound */
 #if defined(MINIORG_NO_INTERPOLATION)
+        wrapped_position = sound->position << sound->sample_shift;
         sample = (sound->sample_signed
-                ? ((miniorg_int8 *) sound->sample)[sound->position]
-                : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[sound->position] - 0x80)) << 8;
+                ? ((miniorg_int8 *) sound->sample)[wrapped_position]
+                : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[wrapped_position] - 0x80)) << 8;
 #elif defined(MINIORG_FAST_INTERPOLATION)
         /* Linear interpolation is faster but lower quality */
-        if (sound->loops == -1 || sound->loops > 0)
+        if (sound->has_looped)
         {
-            wrapped_position = sound->position == 0 ? sound->sample_size - 1 : sound->position - 1;
+            wrapped_position = (sound->position == 0 ? sound->sample_size - 1 : sound->position - 1) << sound->sample_shift;
             sample_last = sound->sample_signed
                     ? ((miniorg_int8 *) sound->sample)[wrapped_position]
                     : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[wrapped_position] - 0x80);
         }
         else
         {
+            wrapped_position = (sound->position - 1) << sound->sample_shift;
             sample_last = sound->position == 0 ? 0 : (sound->sample_signed
-                    ? ((miniorg_int8 *) sound->sample)[sound->position - 1]
-                    : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[sound->position - 1] - 0x80));
+                    ? ((miniorg_int8 *) sound->sample)[wrapped_position]
+                    : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[wrapped_position] - 0x80));
         }
 
+        wrapped_position = sound->position << sound->sample_shift;
         sample = sound->sample_signed
-                ? ((miniorg_int8 *) sound->sample)[sound->position]
-                : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[sound->position] - 0x80);
+                ? ((miniorg_int8 *) sound->sample)[wrapped_position]
+                : (miniorg_int8) (((miniorg_uint8 *) sound->sample)[wrapped_position] - 0x80);
 
         sample = ((sample_last * (0x10000 - (miniorg_int32) sound->sub_position)) >> 8) + ((sample * (miniorg_int32) sound->sub_position) >> 8);
 #else
@@ -411,9 +433,7 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
 #define MINIORG_MUL(c, t) ((((c) >> 16) * (t)) + (((c) & 0xFFFF) * (t) >> 16))
         sample = MINIORG_MUL(c3, t2) + MINIORG_MUL(c2, t1) + MINIORG_MUL(c1, t0) + c0;
 #undef MINIORG_MUL
-
 #endif
-
         /* Mix and write out */
         output[i * 2 + 0] += (sample * sound->volume_left) >> 15;
         output[i * 2 + 1] += (sample * sound->volume_right) >> 15;
@@ -439,31 +459,36 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
 
                 if (sound->playing)
                 {
+                    wrapped_position = ((last_position + j) % sound->sample_size) << sound->sample_shift;
                     sound->buffer[sound->buffer_position] = (
                             sound->sample_signed
-                            ? ((miniorg_int8 *) sound->sample)[(last_position + j) % sound->sample_size]
-                            : (miniorg_int8)(((miniorg_uint8 *) sound->sample)[(last_position + j) % sound->sample_size] - 0x80)
+                            ? ((miniorg_int8 *) sound->sample)[wrapped_position]
+                            : (miniorg_int8)(((miniorg_uint8 *) sound->sample)[wrapped_position] - 0x80)
                     ) << 8;
 
                     /* Check if it ended */
                     if (last_position + j >= sound->sample_size)
                     {
-                        if (sound->loops > 0)
+                        ++sound->loops;
+                        if (sound->loops >= sound->loop_count)
                         {
-                            --sound->loops;
-                        }
+                            sound->loops = 0;
+                            if (sound->looping)
+                            {
+                                sound->position %= sound->sample_size;
+                            }
+                            else
+                            {
+                                sound->position = 0;
+                                sound->playing = MINIORG_FALSE;
 
-                        if (sound->loops == -1 || sound->loops > 0)
-                        {
-                            sound->position %= sound->sample_size;
+                                sound->buffer[sound->buffer_position] = 0;
+                                sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE - 1;
+                            }
                         }
                         else
                         {
-                            sound->position = 0;
-                            sound->playing = MINIORG_FALSE;
-
-                            sound->buffer[sound->buffer_position] = 0;
-                            sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE - 1;
+                            sound->position %= sound->sample_size;
                         }
                     }
                 }
@@ -478,18 +503,25 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
         /* We don't need to do most of that if there is no interpolation */
         if (sound->position >= sound->sample_size)
         {
-            if (sound->loops > 0)
+            ++sound->loops;
+#if !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
+            sound->has_looped = MINIORG_TRUE;
+#endif
+            if (sound->loops >= sound->loop_count)
             {
-                --sound->loops;
-            }
-
-            if (sound->loops == -1 || sound->loops > 0)
-            {
-                sound->position %= sound->sample_size;
+                sound->loops = 0;
+                if (sound->looping)
+                {
+                    sound->position %= sound->sample_size;
+                }
+                else
+                {
+                    sound->playing = MINIORG_FALSE;
+                }
             }
             else
             {
-                sound->playing = MINIORG_FALSE;
+                sound->position %= sound->sample_size;
             }
         }
 #endif
@@ -504,11 +536,15 @@ MINIORG_PRIVATE void miniorg_stop_sound(miniorg_sound *sound)
 #endif
 }
 
-MINIORG_PRIVATE void miniorg_play_sound(miniorg_sound *sound, miniorg_int16 loops)
+MINIORG_PRIVATE void miniorg_play_sound(miniorg_sound *sound, miniorg_bool looping)
 {
     if (!sound->playing)
     {
         sound->position = 0;
+        sound->loops = 0;
+#if !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
+        sound->has_looped = MINIORG_FALSE;
+#endif
 
 #if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
         if (sound->silence_timer == 0)
@@ -520,12 +556,8 @@ MINIORG_PRIVATE void miniorg_play_sound(miniorg_sound *sound, miniorg_int16 loop
 #endif
     }
 
-    if (!sound->playing || (loops >= 0 && sound->loops == -1) || (loops == -1 && sound->loops >= 0))
-    {
-        sound->loops = loops;
-    }
-
     sound->playing = MINIORG_TRUE;
+    sound->looping = looping;
 }
 
 MINIORG_PRIVATE void miniorg_set_sound_frequency(miniorg_sound *sound, miniorg_uint32 frequency)
@@ -613,11 +645,13 @@ MINIORG_PRIVATE void miniorg_set_sound_panning(miniorg_sound *sound, miniorg_int
 #endif
 }
 
-MINIORG_PRIVATE void miniorg_init_sound(miniorg_sound *sound, const void *data, miniorg_uint32 size, miniorg_uint32 rate, miniorg_bool sample_signed)
+MINIORG_PRIVATE void miniorg_init_sound(miniorg_sound *sound, const void *data, miniorg_uint32 size, miniorg_uint32 rate, miniorg_bool sample_signed,
+        miniorg_uint16 loop_count, miniorg_uint16 shift)
 {
     sound->sample = data;
     sound->sample_signed = sample_signed;
-    sound->sample_size = size;
+    sound->sample_size = size >> shift;
+    sound->sample_shift = shift;
 
     sound->output_rate = rate;
 
@@ -627,6 +661,8 @@ MINIORG_PRIVATE void miniorg_init_sound(miniorg_sound *sound, const void *data, 
     sound->panning_right = 1 << 15;
 
     sound->playing = MINIORG_FALSE;
+    sound->looping = MINIORG_FALSE;
+    sound->loop_count = loop_count;
     sound->loops = 0;
 
     sound->position = 0;
@@ -654,59 +690,63 @@ MINIORG_PRIVATE void miniorg_init_sound(miniorg_sound *sound, const void *data, 
 MINIORG_PRIVATE void miniorg_init_channels(miniorg_context *ctx)
 {
     static const miniorg_int16 shift_table[MINIORG_OCTAVE_COUNT] = {0, 0, 1, 1, 2, 3, 4, 5};
+#ifdef MINIORG_EMULATE_CS
+    static const miniorg_int16 percussion_table[MINIORG_PERCUSSION_CHANNEL_COUNT] = {0, 2, 5, 6, 4, 8};
+#endif
 
     miniorg_uint32 i, j;
     miniorg_uint32 channel;
-    miniorg_uint32 offset;
-    miniorg_uint16 wave_size;
-    miniorg_uint16 shift;
+    miniorg_uint16 loops;
 
     for (channel = 0; channel < MINIORG_MELODY_CHANNEL_COUNT; ++channel)
     {
         ctx->melody_channels[channel].pitch = MINIORG_PROPERTY_NOT_USED;
+#ifndef MINIORG_EMULATE_CS
         ctx->melody_channels[channel].volume = MINIORG_PROPERTY_NOT_USED;
+#endif
         ctx->melody_channels[channel].panning = MINIORG_PROPERTY_NOT_USED;
         ctx->melody_channels[channel].ticks = 0;
         ctx->melody_channels[channel].alt_sound = 0;
 
-        offset = channel * MINIORG_GEN_WAVEFORMS_SIZE;
-
         for (i = 0; i < MINIORG_OCTAVE_COUNT; ++i)
         {
-            shift = shift_table[i];
-            wave_size = MINIORG_WAVE_LENGTH >> shift;
+            loops = 1;
+            if (ctx->song.channels[channel].pizzicato)
+            {
+                loops = 4 + i * 4;
+            }
 
             /* Init sound data */
-            miniorg_init_sound(&ctx->melody_channels[channel].sounds[i][0], &ctx->gen_wave_data[offset], wave_size, ctx->sample_rate, MINIORG_TRUE);
-            miniorg_init_sound(&ctx->melody_channels[channel].sounds[i][1], &ctx->gen_wave_data[offset], wave_size, ctx->sample_rate, MINIORG_TRUE);
-
-            /* Make the waveform
-             * Since 0/1 and 2/3 are the same waveform, we skip 0 and 2 for this */
-            if (i != 0 && i != 2)
-            {
-                for (j = 0; j < wave_size; ++j)
-                {
-                    ctx->gen_wave_data[offset + j] = ctx->wave_table[(ctx->song.channels[channel].instrument * MINIORG_WAVE_LENGTH) + (j << shift)];
-                }
-
-                offset += wave_size;
-            }
+            miniorg_init_sound(&ctx->melody_channels[channel].sounds[i][0], &ctx->wave_table[ctx->song.channels[channel].instrument * MINIORG_WAVE_LENGTH],
+                    MINIORG_WAVE_LENGTH, ctx->sample_rate, MINIORG_TRUE, loops, shift_table[i]);
+            miniorg_init_sound(&ctx->melody_channels[channel].sounds[i][1], &ctx->wave_table[ctx->song.channels[channel].instrument * MINIORG_WAVE_LENGTH],
+                    MINIORG_WAVE_LENGTH, ctx->sample_rate, MINIORG_TRUE, loops, shift_table[i]);
         }
     }
 
     for (channel = 0; channel < MINIORG_PERCUSSION_CHANNEL_COUNT; ++channel)
     {
         ctx->percussion_channels[channel].pitch = MINIORG_PROPERTY_NOT_USED;
+#ifndef MINIORG_EMULATE_CS
         ctx->percussion_channels[channel].volume = MINIORG_PROPERTY_NOT_USED;
+#endif
         ctx->percussion_channels[channel].panning = MINIORG_PROPERTY_NOT_USED;
 
+#ifdef MINIORG_EMULATE_CS
+        if (ctx->percussion_channels[channel].sound.sample)
+        {
+            continue;
+        }
+
+        i = percussion_table[channel];
+#else
         i = ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].instrument;
+#endif
         miniorg_init_sound(&ctx->percussion_channels[channel].sound, ctx->percussion_samples[i].sample, ctx->percussion_samples[i].sample_size,
-                ctx->sample_rate, MINIORG_FALSE);
+                ctx->sample_rate, MINIORG_FALSE, 1, 0);
     }
 }
 
-#define MINIORG_LE32A(a, i) (a)[i] /* TODO */
 MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
 {
     static const miniorg_int16 frequency_table[12] = {262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494};
@@ -726,10 +766,12 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
             {
                 if (ctx->melody_channels[channel].pitch != MINIORG_PROPERTY_NOT_USED)
                 {
+#ifndef MINIORG_EMULATE_CS
                     if (!ctx->song.channels[channel].pizzicato)
+#endif
                     {
                         miniorg_play_sound(
-                                &ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound], 0);
+                                &ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound], MINIORG_FALSE);
                     }
 
                     ctx->melody_channels[channel].alt_sound ^= 1;
@@ -751,19 +793,25 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
 
                 /* Play sound */
                 miniorg_play_sound(&ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound],
-                        ctx->song.channels[channel].pizzicato ? (4 + (ctx->melody_channels[channel].pitch / 12) * 4) : -1);
+#ifdef MINIORG_EMULATE_CS
+                        MINIORG_TRUE);
+#else
+                        !ctx->song.channels[channel].pizzicato);
+#endif
             }
 
             if (ctx->song.channels[channel].event_volume[index] != MINIORG_PROPERTY_NOT_USED)
             {
                 ctx->melody_channels[channel].volume = ctx->song.channels[channel].event_volume[index];
 
+#ifndef MINIORG_EMULATE_CS
                 if (ctx->melody_channels[channel].pitch != MINIORG_PROPERTY_NOT_USED)
                 {
                     miniorg_set_sound_volume(
                             &ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound],
                             ctx->melody_channels[channel].volume);
                 }
+#endif
             }
 
             if (ctx->song.channels[channel].event_panning[index] != MINIORG_PROPERTY_NOT_USED)
@@ -784,10 +832,14 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         /* Tick note length */
         if (ctx->melody_channels[channel].ticks == 0)
         {
-            if (ctx->melody_channels[channel].pitch != MINIORG_PROPERTY_NOT_USED && !ctx->song.channels[channel].pizzicato)
+            if (ctx->melody_channels[channel].pitch != MINIORG_PROPERTY_NOT_USED
+#ifndef MINIORG_EMULATE_CS
+            && !ctx->song.channels[channel].pizzicato
+#endif
+            )
             {
                 /* Stop old sound */
-                miniorg_play_sound(&ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound], 0);
+                miniorg_play_sound(&ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound], MINIORG_FALSE);
 
                 ctx->melody_channels[channel].pitch = MINIORG_PROPERTY_NOT_USED;
             }
@@ -796,6 +848,15 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         {
             --ctx->melody_channels[channel].ticks;
         }
+
+#ifdef MINIORG_EMULATE_CS
+        if (ctx->melody_channels[channel].index < ctx->song.channels[channel].event_count && ctx->melody_channels[channel].pitch != MINIORG_PROPERTY_NOT_USED)
+        {
+            miniorg_set_sound_volume(
+                    &ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound],
+                    ctx->melody_channels[channel].volume);
+        }
+#endif
     }
 
     for (channel = 0; channel < MINIORG_PERCUSSION_CHANNEL_COUNT; ++channel)
@@ -811,14 +872,16 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
 
                 miniorg_stop_sound(&ctx->percussion_channels[channel].sound);
                 miniorg_set_sound_frequency(&ctx->percussion_channels[channel].sound, ctx->percussion_channels[channel].pitch * 800 + 100);
-                miniorg_play_sound(&ctx->percussion_channels[channel].sound, 0);
+                miniorg_play_sound(&ctx->percussion_channels[channel].sound, MINIORG_FALSE);
             }
 
             if (ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_volume[index] != MINIORG_PROPERTY_NOT_USED)
             {
                 ctx->percussion_channels[channel].volume = ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_volume[index];
 
+#ifndef MINIORG_EMULATE_CS
                 miniorg_set_sound_volume(&ctx->percussion_channels[channel].sound, ctx->percussion_channels[channel].volume);
+#endif
             }
 
             if (ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_panning[index] != MINIORG_PROPERTY_NOT_USED)
@@ -830,6 +893,13 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
 
             ++ctx->percussion_channels[channel].index;
         }
+
+#ifdef MINIORG_EMULATE_CS
+        if (ctx->percussion_channels[channel].index < ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_count)
+        {
+            miniorg_set_sound_volume(&ctx->percussion_channels[channel].sound, ctx->percussion_channels[channel].volume);
+        }
+#endif
     }
 
     ++ctx->play_position;
@@ -842,9 +912,6 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
 
     ctx->tick_timer += ctx->sample_rate * ctx->song.tempo_ms / 1000;
 }
-
-#define MINIORG_READ_16(p) ((p)[0] | ((p)[1] << 8))
-#define MINIORG_READ_32(p) ((p)[0] | ((p)[1] << 8) | ((p)[2] << 16) | ((p)[3] << 24))
 
 /* Api */
 MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint8 *soundbank_data, miniorg_uint32 soundbank_size, miniorg_uint32 rate)
@@ -893,11 +960,41 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
         offset += ctx->percussion_samples[i].sample_size;
     }
 
+    for (i = 0; i < MINIORG_MELODY_CHANNEL_COUNT; ++i)
+    {
+        ctx->melody_channels[i].pitch = MINIORG_PROPERTY_NOT_USED;
+#ifdef MINIORG_EMULATE_CS
+        ctx->melody_channels[i].volume = 0;
+#else
+        ctx->melody_channels[i].volume = MINIORG_PROPERTY_NOT_USED;
+#endif
+        ctx->melody_channels[i].panning = MINIORG_PROPERTY_NOT_USED;
+        ctx->melody_channels[i].ticks = 0;
+        ctx->melody_channels[i].alt_sound = 0;
+    }
+
+    for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT; ++i)
+    {
+        ctx->percussion_channels[i].pitch = MINIORG_PROPERTY_NOT_USED;
+#ifdef MINIORG_EMULATE_CS
+        ctx->percussion_channels[i].volume = 0;
+#else
+        ctx->percussion_channels[i].volume = MINIORG_PROPERTY_NOT_USED;
+#endif
+        ctx->percussion_channels[i].panning = MINIORG_PROPERTY_NOT_USED;
+    }
+
     ctx->play_position = 0;
     ctx->sample_rate = rate;
     ctx->tick_timer = 0;
 
-    /* Note, user BETTER NOT FREE song_data!!!! We still read from it until you call uninit (or load another file)... */
+    ctx->song.comments.name[0] = '\0';
+    ctx->song.comments.artist[0] = '\0';
+    ctx->song.comments.version[0] = '\0';
+    ctx->song.comments.text = (void *) 0;
+    ctx->song.comments.open_comments = MINIORG_FALSE;
+
+    /* Note, user BETTER NOT FREE soundbank_data!!!! We still read from it as long as this context is active */
     return MINIORG_RESULT_SUCCESS;
 }
 
@@ -945,6 +1042,12 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
     ctx->song.repeat_start = (miniorg_int32) MINIORG_READ_32(&song_data[offset]); offset += 4;
     ctx->song.repeat_end = (miniorg_int32) MINIORG_READ_32(&song_data[offset]); offset += 4;
 
+    if (ctx->song.tempo_ms == 0)
+    {
+        /* Tempo of 0 is invalid */
+        ctx->song.tempo_ms = 1;
+    }
+
     /* Okay, now we read the channel headers. There should always be 16 channels (8 melody, 8 percussion) */
     for (i = 0; i < MINIORG_CHANNEL_COUNT; ++i)
     {
@@ -966,7 +1069,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
             return MINIORG_RESULT_INVALID_DATA;
         }
 
-        ctx->song.channels[i].event_position = (miniorg_int32 *) &song_data[offset];
+        ctx->song.channels[i].event_position = (miniorg_uint8 *) &song_data[offset];
         offset += 4 * ctx->song.channels[i].event_count;
 
         ctx->song.channels[i].event_pitch = (miniorg_uint8 *) &song_data[offset];
@@ -982,18 +1085,71 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
         offset += ctx->song.channels[i].event_count;
     }
 
+    /* Let's try to read the comments */
+    if (offset + 6 < song_size && (miniorg_uint32) MINIORG_READ_32(&song_data[offset]) == 0x4D334D4F && song_data[offset + 4] == 0x44) /* OM3MD */
+    {
+        miniorg_uint8 md_version = song_data[offset + 5] - 48;
+        offset += 6;
+
+        if (md_version < 1 || md_version > 2) /* OM3MD1, OM3MD2 */
+        {
+            goto done;
+        }
+
+        if (offset + MINIORG_COMMENT_FIELD_LENGTH * 3 > song_size)
+        {
+            goto done;
+        }
+
+        for (i = 0; i < MINIORG_COMMENT_FIELD_LENGTH; ++i)
+        {
+            ctx->song.comments.name[i] = song_data[offset + i];
+            ctx->song.comments.artist[i] = song_data[offset + MINIORG_COMMENT_FIELD_LENGTH + i];
+            ctx->song.comments.version[i] = song_data[offset + MINIORG_COMMENT_FIELD_LENGTH * 2 + i];
+        }
+
+        ctx->song.comments.name[MINIORG_COMMENT_FIELD_LENGTH] = '\0';
+        ctx->song.comments.artist[MINIORG_COMMENT_FIELD_LENGTH] = '\0';
+        ctx->song.comments.version[MINIORG_COMMENT_FIELD_LENGTH] = '\0';
+
+        offset += MINIORG_COMMENT_FIELD_LENGTH * 3;
+
+        /* The comments text is a zero-terminated string, so we can just assign its pointer to text.
+         * Before we do that, we should check if it is actually terminated within the file */
+        for (i = offset; i < song_size && song_data[i] != '\0'; ++i);
+
+        if (i == song_size)
+        {
+            /* We hit the end, so the string was invalid */
+            goto done;
+        }
+
+        ctx->song.comments.text = (char *) &song_data[offset];
+        offset = i + 1;
+
+        if (md_version < 2 || offset + 1 > song_size)
+        {
+            goto done;
+        }
+
+        ctx->song.comments.open_comments = song_data[offset];
+        ++offset;
+    }
+
+done:
     /* We're done loading, initialize the channels now */
     miniorg_init_channels(ctx);
 
     /* Reset playback */
     miniorg_seek(ctx, 0);
+#ifdef MINIORG_EMULATE_CS
+    ctx->tick_timer = ctx->sample_rate * ctx->song.tempo_ms / 1000;
+#else
     ctx->tick_timer = 0;
+#endif
 
     return MINIORG_RESULT_SUCCESS;
 }
-
-#undef MINIORG_READ_16
-#undef MINIORG_READ_32
 
 MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
 {
@@ -1036,7 +1192,6 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
         }
     }
 }
-#undef MINIORG_LE32A
 
 MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *output, miniorg_uint32 size)
 {
@@ -1077,7 +1232,11 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
         }
 
         /* Percussion sounds */
+#ifdef MINIORG_EMULATE_CS
+        for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT && i < 6; ++i)
+#else
         for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT; ++i)
+#endif
         {
             miniorg_sound_render(&ctx->percussion_channels[i].sound, buffer, next_samples);
         }
