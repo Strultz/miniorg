@@ -1015,7 +1015,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
         return MINIORG_RESULT_INVALID_DATA;
     }
 
-    /* Note, user BETTER NOT FREE song_data!!!! We still read from it until you call unload (or load another file)...
+    /* Note, user BETTER NOT FREE song_data!!!! We still read from it until you load another file...
      * Also, we can be sure about reading up until we start reading events (because of the size check above) */
     offset = 0;
 
@@ -1086,6 +1086,12 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
     }
 
     /* Let's try to read the comments */
+    ctx->song.comments.name[0] = '\0';
+    ctx->song.comments.artist[0] = '\0';
+    ctx->song.comments.version[0] = '\0';
+    ctx->song.comments.text = (void *) 0;
+    ctx->song.comments.open_comments = MINIORG_FALSE;
+
     if (offset + 6 < song_size && (miniorg_uint32) MINIORG_READ_32(&song_data[offset]) == 0x4D334D4F && song_data[offset + 4] == 0x44) /* OM3MD */
     {
         miniorg_uint8 md_version = song_data[offset + 5] - 48;
