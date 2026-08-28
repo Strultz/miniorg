@@ -1201,10 +1201,10 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
 
 MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *output, miniorg_uint32 size)
 {
+    static miniorg_int32 buffer[MINIORG_SCRATCH_LENGTH] = {0};
     miniorg_uint32 i, j;
     miniorg_uint32 samples;
     miniorg_int16 *output_ptr;
-    miniorg_int32 buffer[MINIORG_SCRATCH_LENGTH] = {0};
 
     if (!ctx || !output)
     {
@@ -1218,6 +1218,12 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
     while (samples > 0)
     {
         miniorg_uint32 next_samples = MINIORG_MIN(samples, MINIORG_MIN(ctx->tick_timer, MINIORG_SCRATCH_LENGTH / 2));
+
+        for (i = 0; i < next_samples; ++i)
+        {
+            buffer[i * 2 + 0] = 0;
+            buffer[i * 2 + 1] = 0;
+        }
 
         /* Tick the player */
         if (ctx->tick_timer == 0)
@@ -1252,10 +1258,6 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
         {
             miniorg_int32 mix_l = buffer[i * 2 + 0];
             miniorg_int32 mix_r = buffer[i * 2 + 1];
-
-            /* We can also clear the buffer here */
-            buffer[i * 2 + 0] = 0;
-            buffer[i * 2 + 1] = 0;
 
             output_ptr[i * 2 + 0] = mix_l < -0x8000 ? -0x8000 : mix_l > 0x7FFF ? 0x7FFF : mix_l;
             output_ptr[i * 2 + 1] = mix_r < -0x8000 ? -0x8000 : mix_r > 0x7FFF ? 0x7FFF : mix_r;
