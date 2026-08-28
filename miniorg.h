@@ -114,6 +114,9 @@ typedef char miniorg_char;
 #define MINIORG_OCTAVE_COUNT                8
 #define MINIORG_PROPERTY_NOT_USED           0xFF
 
+#define MINIORG_DEFAULT_VOLUME              200
+#define MINIORG_DEFAULT_PANNING             6
+
 #define MINIORG_MIN_SONG_SIZE               (6 + 12 + (MINIORG_CHANNEL_COUNT * 6))
 #define MINIORG_MIN_SOUNDBANK_SIZE          (MINIORG_WAVE_TABLE_SIZE + (MINIORG_PERCUSSION_COUNT * 4))
 #define MINIORG_EVENT_SIZE                  8
@@ -333,7 +336,7 @@ MINIORG_API void miniorg_resume(miniorg_context *ctx);
 MINIORG_API void miniorg_fadeout(miniorg_context *ctx, miniorg_bool fadeout);
 
 /**
- * Render samples of music playback.
+ * Renders samples of music playback.
  *
  * @param ctx Pointer to the miniorg_context structure
  * @param output Output buffer, format is signed 16 bit PCM with interleaved stereo
@@ -734,9 +737,9 @@ MINIORG_PRIVATE void miniorg_init_channels(miniorg_context *ctx)
     {
         ctx->melody_channels[channel].pitch = MINIORG_PROPERTY_NOT_USED;
 #ifndef MINIORG_EMULATE_CS
-        ctx->melody_channels[channel].volume = MINIORG_PROPERTY_NOT_USED;
+        ctx->melody_channels[channel].volume = MINIORG_DEFAULT_VOLUME;
 #endif
-        ctx->melody_channels[channel].panning = MINIORG_PROPERTY_NOT_USED;
+        ctx->melody_channels[channel].panning = MINIORG_DEFAULT_PANNING;
         ctx->melody_channels[channel].ticks = 0;
         ctx->melody_channels[channel].alt_sound = 0;
 
@@ -760,9 +763,9 @@ MINIORG_PRIVATE void miniorg_init_channels(miniorg_context *ctx)
     {
         ctx->percussion_channels[channel].pitch = MINIORG_PROPERTY_NOT_USED;
 #ifndef MINIORG_EMULATE_CS
-        ctx->percussion_channels[channel].volume = MINIORG_PROPERTY_NOT_USED;
+        ctx->percussion_channels[channel].volume = MINIORG_DEFAULT_VOLUME;
 #endif
-        ctx->percussion_channels[channel].panning = MINIORG_PROPERTY_NOT_USED;
+        ctx->percussion_channels[channel].panning = MINIORG_DEFAULT_PANNING;
 
 #ifdef MINIORG_EMULATE_CS
         if (ctx->percussion_channels[channel].sound.sample)
@@ -1003,9 +1006,9 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
 #ifdef MINIORG_EMULATE_CS
         ctx->melody_channels[i].volume = 0;
 #else
-        ctx->melody_channels[i].volume = MINIORG_PROPERTY_NOT_USED;
+        ctx->melody_channels[i].volume = MINIORG_DEFAULT_VOLUME;
 #endif
-        ctx->melody_channels[i].panning = MINIORG_PROPERTY_NOT_USED;
+        ctx->melody_channels[i].panning = MINIORG_DEFAULT_PANNING;
         ctx->melody_channels[i].ticks = 0;
         ctx->melody_channels[i].alt_sound = 0;
     }
@@ -1016,9 +1019,9 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
 #ifdef MINIORG_EMULATE_CS
         ctx->percussion_channels[i].volume = 0;
 #else
-        ctx->percussion_channels[i].volume = MINIORG_PROPERTY_NOT_USED;
+        ctx->percussion_channels[i].volume = MINIORG_DEFAULT_VOLUME;
 #endif
-        ctx->percussion_channels[i].panning = MINIORG_PROPERTY_NOT_USED;
+        ctx->percussion_channels[i].panning = MINIORG_DEFAULT_PANNING;
     }
 
     ctx->play_position = 0;
