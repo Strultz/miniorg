@@ -1,4 +1,4 @@
-/* miniorg v1.0.1-dev
+/* miniorg v1.1.0-dev
 
 # miniorg
 
@@ -271,6 +271,11 @@ typedef struct
 
     miniorg_uint32 sample_rate;
     miniorg_uint32 tick_timer;
+
+    miniorg_uint8 org_volume;
+    miniorg_bool org_fadeout;
+
+    miniorg_bool paused;
 }
 miniorg_context;
 
@@ -304,6 +309,28 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
  * @param position New position to seek to
 **/
 MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position);
+
+/**
+ * Pauses the song playback.
+ *
+ * @param ctx Pointer to the miniorg_context structure
+**/
+MINIORG_API void miniorg_pause(miniorg_context *ctx);
+
+/**
+ * Resumes the song playback.
+ *
+ * @param ctx Pointer to the miniorg_context structure
+**/
+MINIORG_API void miniorg_resume(miniorg_context *ctx);
+
+/**
+ * Decreases the song's volume over time. This setting will reset when a new song is loaded.
+ *
+ * @param ctx Pointer to the miniorg_context structure
+ * @param fadeout Enabled or disabled
+**/
+MINIORG_API void miniorg_fadeout(miniorg_context *ctx, miniorg_bool fadeout);
 
 /**
  * Render samples of music playback.
@@ -570,28 +597,33 @@ MINIORG_PRIVATE void miniorg_set_sound_frequency(miniorg_sound *sound, miniorg_u
     sound->position_increment = (d << 1) + ((r << 1) >= sound->output_rate);
 }
 
-MINIORG_PRIVATE void miniorg_set_sound_volume(miniorg_sound *sound, miniorg_int16 volume)
+MINIORG_PRIVATE void miniorg_set_sound_volume(miniorg_sound *sound, miniorg_uint8 table, miniorg_uint8 volume)
 {
-    static const miniorg_uint16 volume_table[] = {
-        0x0C39, 0x0C39, 0x0C56, 0x0C73, 0x0C90, 0x0C90, 0x0CAE, 0x0CCC, 0x0CEB, 0x0D09, 0x0D09, 0x0D28, 0x0D47, 0x0D67, 0x0D86, 0x0D86,
-        0x0DA7, 0x0DC7, 0x0DE7, 0x0DE7, 0x0E08, 0x0E2A, 0x0E4B, 0x0E6D, 0x0E6D, 0x0E8F, 0x0EB2, 0x0ED5, 0x0EF8, 0x0EF8, 0x0F1B, 0x0F3F,
-        0x0F63, 0x0F63, 0x0F88, 0x0FAC, 0x0FD1, 0x0FF7, 0x0FF7, 0x101D, 0x1043, 0x1069, 0x1090, 0x1090, 0x10B8, 0x10DF, 0x1107, 0x112F,
-        0x112F, 0x1158, 0x1181, 0x11AB, 0x11AB, 0x11D5, 0x11FF, 0x1229, 0x1254, 0x1254, 0x1280, 0x12AC, 0x12D8, 0x1305, 0x1305, 0x1332,
-        0x135F, 0x138D, 0x138D, 0x13BB, 0x13EA, 0x1419, 0x1449, 0x1449, 0x1479, 0x14A9, 0x14DA, 0x150C, 0x150C, 0x153E, 0x1570, 0x15A3,
-        0x15A3, 0x15D6, 0x160A, 0x163E, 0x1673, 0x1673, 0x16A8, 0x16DD, 0x1714, 0x174A, 0x174A, 0x1781, 0x17B9, 0x17F1, 0x182A, 0x182A,
-        0x1863, 0x189D, 0x18D7, 0x18D7, 0x1912, 0x194E, 0x198A, 0x19C6, 0x19C6, 0x1A03, 0x1A41, 0x1A7F, 0x1ABE, 0x1ABE, 0x1AFD, 0x1B3D,
-        0x1B7E, 0x1B7E, 0x1BBF, 0x1C00, 0x1C43, 0x1C86, 0x1C86, 0x1CC9, 0x1D0D, 0x1D52, 0x1D98, 0x1D98, 0x1DDE, 0x1E25, 0x1E6C, 0x1EB4,
-        0x1EB4, 0x1EFD, 0x1F46, 0x1F90, 0x1F90, 0x1FDB, 0x2026, 0x2073, 0x20BF, 0x20BF, 0x210D, 0x215B, 0x21AA, 0x21FA, 0x21FA, 0x224B,
-        0x229C, 0x22EE, 0x22EE, 0x2341, 0x2394, 0x23E8, 0x243D, 0x243D, 0x2493, 0x24EA, 0x2541, 0x259A, 0x259A, 0x25F3, 0x264D, 0x26A7,
-        0x26A7, 0x2703, 0x275F, 0x27BD, 0x281B, 0x281B, 0x287A, 0x28DA, 0x293A, 0x299C, 0x299C, 0x29FF, 0x2A62, 0x2AC6, 0x2B2C, 0x2B2C,
-        0x2B92, 0x2BF9, 0x2C61, 0x2C61, 0x2CCB, 0x2D35, 0x2DA0, 0x2E0C, 0x2E0C, 0x2E79, 0x2EE7, 0x2F56, 0x2FC6, 0x2FC6, 0x3037, 0x30AA,
-        0x311D, 0x311D, 0x3191, 0x3207, 0x327D, 0x32F5, 0x32F5, 0x336D, 0x33E7, 0x3462, 0x34DE, 0x34DE, 0x355B, 0x35DA, 0x3659, 0x3659,
-        0x36DA, 0x375C, 0x37DF, 0x3864, 0x3864, 0x38E9, 0x3970, 0x39F8, 0x3A81, 0x3A81, 0x3B0C, 0x3B98, 0x3C25, 0x3CB3, 0x3CB3, 0x3D43,
-        0x3DD4, 0x3E67, 0x3E67, 0x3EFB, 0x3F90, 0x4026, 0x40BE, 0x40BE, 0x4158, 0x41F3, 0x428F, 0x432C, 0x432C, 0x43CC, 0x446C, 0x450E,
-        0x450E, 0x45B2, 0x4657, 0x46FD, 0x47A6, 0x47A6, 0x484F, 0x48FB, 0x49A8, 0x4A56, 0x4A56, 0x4B06, 0x4BB8, 0x4C6B, 0x4D20, 0xFFFF
+    static const miniorg_uint16 volume_table[256] = {
+         0x0C39, 0x0C56, 0x0C73, 0x0C90, 0x0CAE, 0x0CCC, 0x0CEB, 0x0D09, 0x0D28, 0x0D47, 0x0D67, 0x0D86, 0x0DA7, 0x0DC7, 0x0DE7, 0x0E08,
+         0x0E2A, 0x0E4B, 0x0E6D, 0x0E8F, 0x0EB2, 0x0ED5, 0x0EF8, 0x0F1B, 0x0F3F, 0x0F63, 0x0F88, 0x0FAC, 0x0FD1, 0x0FF7, 0x101D, 0x1043,
+         0x1069, 0x1090, 0x10B8, 0x10DF, 0x1107, 0x112F, 0x1158, 0x1181, 0x11AB, 0x11D5, 0x11FF, 0x1229, 0x1254, 0x1280, 0x12AC, 0x12D8,
+         0x1305, 0x1332, 0x135F, 0x138D, 0x13BB, 0x13EA, 0x1419, 0x1449, 0x1479, 0x14A9, 0x14DA, 0x150C, 0x153E, 0x1570, 0x15A3, 0x15D6,
+         0x160A, 0x163E, 0x1673, 0x16A8, 0x16DD, 0x1714, 0x174A, 0x1781, 0x17B9, 0x17F1, 0x182A, 0x1863, 0x189D, 0x18D7, 0x1912, 0x194E,
+         0x198A, 0x19C6, 0x1A03, 0x1A41, 0x1A7F, 0x1ABE, 0x1AFD, 0x1B3D, 0x1B7E, 0x1BBF, 0x1C00, 0x1C43, 0x1C86, 0x1CC9, 0x1D0D, 0x1D52,
+         0x1D98, 0x1DDE, 0x1E25, 0x1E6C, 0x1EB4, 0x1EFD, 0x1F46, 0x1F90, 0x1FDB, 0x2026, 0x2073, 0x20BF, 0x210D, 0x215B, 0x21AA, 0x21FA,
+         0x224B, 0x229C, 0x22EE, 0x2341, 0x2394, 0x23E8, 0x243D, 0x2493, 0x24EA, 0x2541, 0x259A, 0x25F3, 0x264D, 0x26A7, 0x2703, 0x275F,
+         0x27BD, 0x281B, 0x287A, 0x28DA, 0x293A, 0x299C, 0x29FF, 0x2A62, 0x2AC6, 0x2B2C, 0x2B92, 0x2BF9, 0x2C61, 0x2CCB, 0x2D35, 0x2DA0,
+         0x2E0C, 0x2E79, 0x2EE7, 0x2F56, 0x2FC6, 0x3037, 0x30AA, 0x311D, 0x3191, 0x3207, 0x327D, 0x32F5, 0x336D, 0x33E7, 0x3462, 0x34DE,
+         0x355B, 0x35DA, 0x3659, 0x36DA, 0x375C, 0x37DF, 0x3864, 0x38E9, 0x3970, 0x39F8, 0x3A81, 0x3B0C, 0x3B98, 0x3C25, 0x3CB3, 0x3D43,
+         0x3DD4, 0x3E67, 0x3EFB, 0x3F90, 0x4026, 0x40BE, 0x4158, 0x41F3, 0x428F, 0x432C, 0x43CC, 0x446C, 0x450E, 0x45B2, 0x4657, 0x46FD,
+         0x47A6, 0x484F, 0x48FB, 0x49A8, 0x4A56, 0x4B06, 0x4BB8, 0x4C6B, 0x4D20, 0x4DD7, 0x4E8F, 0x4F49, 0x5005, 0x50C3, 0x5182, 0x5243,
+         0x5306, 0x53CB, 0x5491, 0x5559, 0x5624, 0x56F0, 0x57BE, 0x588D, 0x595F, 0x5A33, 0x5B09, 0x5BE0, 0x5CBA, 0x5D95, 0x5E73, 0x5F53,
+         0x6035, 0x6119, 0x61FF, 0x62E7, 0x63D1, 0x64BD, 0x65AC, 0x669D, 0x6790, 0x6885, 0x697D, 0x6A77, 0x6B73, 0x6C71, 0x6D72, 0x6E76,
+         0x6F7B, 0x7083, 0x718E, 0x729B, 0x73AA, 0x74BC, 0x75D1, 0x76E8, 0x7802, 0x791E, 0x7A3D, 0x7B5E, 0x7C82, 0x7DA9, 0x7ED3, 0x8000
     };
 
-    sound->volume = volume_table[volume];
+    if (table > 50)
+    {
+        table = 50;
+    }
+
+    sound->volume = volume_table[volume * table * 2 / 0x7F];
 
 #ifndef MINIORG_NO_VOLUME_RAMP
     sound->target_volume_left = (sound->volume * sound->panning_left) >> 15;
@@ -755,6 +787,11 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
     miniorg_uint32 channel;
     miniorg_uint32 index;
 
+    if (ctx->org_fadeout && ctx->org_volume > 0)
+    {
+        --ctx->org_volume;
+    }
+
     for (channel = 0; channel < MINIORG_MELODY_CHANNEL_COUNT; ++channel)
     {
         index = ctx->melody_channels[channel].index;
@@ -809,7 +846,7 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
                 {
                     miniorg_set_sound_volume(
                             &ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound],
-                            ctx->melody_channels[channel].volume);
+                            ctx->org_volume, ctx->melody_channels[channel].volume);
                 }
 #endif
             }
@@ -854,7 +891,7 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         {
             miniorg_set_sound_volume(
                     &ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound],
-                    ctx->melody_channels[channel].volume);
+                    ctx->org_volume, ctx->melody_channels[channel].volume);
         }
 #endif
     }
@@ -880,7 +917,7 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
                 ctx->percussion_channels[channel].volume = ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_volume[index];
 
 #ifndef MINIORG_EMULATE_CS
-                miniorg_set_sound_volume(&ctx->percussion_channels[channel].sound, ctx->percussion_channels[channel].volume);
+                miniorg_set_sound_volume(&ctx->percussion_channels[channel].sound, ctx->org_volume, ctx->percussion_channels[channel].volume);
 #endif
             }
 
@@ -897,7 +934,7 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
 #ifdef MINIORG_EMULATE_CS
         if (ctx->percussion_channels[channel].index < ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_count)
         {
-            miniorg_set_sound_volume(&ctx->percussion_channels[channel].sound, ctx->percussion_channels[channel].volume);
+            miniorg_set_sound_volume(&ctx->percussion_channels[channel].sound, ctx->org_volume, ctx->percussion_channels[channel].volume);
         }
 #endif
     }
@@ -987,6 +1024,10 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
     ctx->play_position = 0;
     ctx->sample_rate = rate;
     ctx->tick_timer = 0;
+    ctx->paused = MINIORG_FALSE;
+
+    ctx->org_fadeout = MINIORG_FALSE;
+    ctx->org_volume = 50;
 
     ctx->song.comments.name[0] = '\0';
     ctx->song.comments.artist[0] = '\0';
@@ -1154,6 +1195,9 @@ done:
     ctx->tick_timer = 0;
 #endif
 
+    ctx->org_fadeout = MINIORG_FALSE;
+    ctx->org_volume = 50;
+
     return MINIORG_RESULT_SUCCESS;
 }
 
@@ -1199,6 +1243,57 @@ MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
     }
 }
 
+MINIORG_API void miniorg_pause(miniorg_context *ctx)
+{
+#ifdef MINIORG_EMULATE_CS
+    miniorg_uint32 i;
+#endif
+
+    if (!ctx)
+    {
+        return;
+    }
+
+    ctx->paused = MINIORG_TRUE;
+
+#ifdef MINIORG_EMULATE_CS
+    for (i = 0; i < MINIORG_MELODY_CHANNEL_COUNT; ++i)
+    {
+        if (ctx->melody_channels[i].pitch == MINIORG_PROPERTY_NOT_USED)
+        {
+            continue;
+        }
+
+        miniorg_play_sound(&ctx->melody_channels[i].sounds[ctx->melody_channels[i].pitch / 12][ctx->melody_channels[i].alt_sound], MINIORG_FALSE);
+        ctx->melody_channels[i].pitch = MINIORG_PROPERTY_NOT_USED;
+    }
+#endif
+}
+
+MINIORG_API void miniorg_resume(miniorg_context *ctx)
+{
+    if (!ctx)
+    {
+        return;
+    }
+
+    ctx->paused = MINIORG_FALSE;
+}
+
+MINIORG_API void miniorg_fadeout(miniorg_context *ctx, miniorg_bool fadeout)
+{
+    if (!ctx)
+    {
+        return;
+    }
+
+    ctx->org_fadeout = fadeout;
+    if (!fadeout)
+    {
+        ctx->org_volume = 50;
+    }
+}
+
 MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *output, miniorg_uint32 size)
 {
     static miniorg_int32 buffer[MINIORG_SCRATCH_LENGTH] = {0};
@@ -1226,32 +1321,41 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
         }
 
         /* Tick the player */
-        if (ctx->tick_timer == 0)
+        if (!ctx->paused)
         {
-            miniorg_tick_player(ctx);
-        }
-
-        ctx->tick_timer -= next_samples;
-
-        /* Melody sounds */
-        for (i = 0; i < MINIORG_MELODY_CHANNEL_COUNT; ++i)
-        {
-            for (j = 0; j < MINIORG_OCTAVE_COUNT; ++j)
+            if (ctx->tick_timer == 0)
             {
-                miniorg_sound_render(&ctx->melody_channels[i].sounds[j][0], buffer, next_samples);
-                miniorg_sound_render(&ctx->melody_channels[i].sounds[j][1], buffer, next_samples);
+                miniorg_tick_player(ctx);
             }
-        }
 
-        /* Percussion sounds */
-#ifdef MINIORG_EMULATE_CS
-        for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT && i < 6; ++i)
-#else
-        for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT; ++i)
-#endif
-        {
-            miniorg_sound_render(&ctx->percussion_channels[i].sound, buffer, next_samples);
+            ctx->tick_timer -= next_samples;
         }
+#ifndef MINIORG_EMULATE_CS
+        if (!ctx->paused)
+        {
+#endif
+            /* Melody sounds */
+            for (i = 0; i < MINIORG_MELODY_CHANNEL_COUNT; ++i)
+            {
+                for (j = 0; j < MINIORG_OCTAVE_COUNT; ++j)
+                {
+                    miniorg_sound_render(&ctx->melody_channels[i].sounds[j][0], buffer, next_samples);
+                    miniorg_sound_render(&ctx->melody_channels[i].sounds[j][1], buffer, next_samples);
+                }
+            }
+
+            /* Percussion sounds */
+#ifdef MINIORG_EMULATE_CS
+            for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT && i < 6; ++i)
+#else
+            for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT; ++i)
+#endif
+            {
+                miniorg_sound_render(&ctx->percussion_channels[i].sound, buffer, next_samples);
+            }
+#ifndef MINIORG_EMULATE_CS
+        }
+#endif
 
         /* Write out */
         for (i = 0; i < next_samples; ++i)
