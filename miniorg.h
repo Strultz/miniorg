@@ -235,6 +235,8 @@ typedef struct
     miniorg_uint8 volume;
     miniorg_uint8 panning;
 
+    miniorg_bool muted;
+
     miniorg_uint32 ticks;
     miniorg_uint32 index;
 }
@@ -247,6 +249,8 @@ typedef struct
     miniorg_uint8 pitch;
     miniorg_uint8 volume;
     miniorg_uint8 panning;
+
+    miniorg_bool muted;
 
     miniorg_uint32 index;
 }
@@ -326,6 +330,15 @@ MINIORG_API void miniorg_pause(miniorg_context *ctx);
  * @param ctx Pointer to the miniorg_context structure
 **/
 MINIORG_API void miniorg_resume(miniorg_context *ctx);
+
+/**
+ * Mutes a channel of the song.
+ *
+ * @param ctx Pointer to the miniorg_context structure
+ * @param channel Index of channel to mute
+ * @param mute If the channel should be muted
+**/
+MINIORG_API void miniorg_mute(miniorg_context *ctx, miniorg_uint8 channel, miniorg_bool mute);
 
 /**
  * Decreases the song's volume over time. This setting will reset when a new song is loaded.
@@ -800,6 +813,9 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         index = ctx->melody_channels[channel].index;
 
         if (index < ctx->song.channels[channel].event_count
+#ifdef MINIORG_EMULATE_CS
+        && !ctx->melody_channels[channel].muted
+#endif
         && MINIORG_LE32A(ctx->song.channels[channel].event_position, index) == ctx->play_position)
         {
             if (ctx->song.channels[channel].event_pitch[index] != MINIORG_PROPERTY_NOT_USED)
@@ -904,6 +920,9 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         index = ctx->percussion_channels[channel].index;
 
         if (index < ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_count
+#ifdef MINIORG_EMULATE_CS
+        && !ctx->percussion_channels[channel].muted
+#endif
         && MINIORG_LE32A(ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_position, index) == ctx->play_position)
         {
             if (ctx->song.channels[MINIORG_MELODY_CHANNEL_COUNT + channel].event_pitch[index] != MINIORG_PROPERTY_NOT_USED)
@@ -1009,6 +1028,7 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
         ctx->melody_channels[i].volume = MINIORG_DEFAULT_VOLUME;
 #endif
         ctx->melody_channels[i].panning = MINIORG_DEFAULT_PANNING;
+        ctx->melody_channels[i].muted = MINIORG_FALSE;
         ctx->melody_channels[i].ticks = 0;
         ctx->melody_channels[i].alt_sound = 0;
     }
@@ -1022,6 +1042,7 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
         ctx->percussion_channels[i].volume = MINIORG_DEFAULT_VOLUME;
 #endif
         ctx->percussion_channels[i].panning = MINIORG_DEFAULT_PANNING;
+        ctx->percussion_channels[i].muted = MINIORG_FALSE;
     }
 
     ctx->play_position = 0;
@@ -1283,6 +1304,23 @@ MINIORG_API void miniorg_resume(miniorg_context *ctx)
     ctx->paused = MINIORG_FALSE;
 }
 
+MINIORG_API void miniorg_mute(miniorg_context *ctx, miniorg_uint8 channel, miniorg_bool mute)
+{
+    if (!ctx || channel >= MINIORG_CHANNEL_COUNT)
+    {
+        return;
+    }
+
+    if (channel < MINIORG_MELODY_CHANNEL_COUNT)
+    {
+        ctx->melody_channels[channel].muted = mute;
+    }
+    else
+    {
+        ctx->percussion_channels[channel - MINIORG_MELODY_CHANNEL_COUNT].muted = mute;
+    }
+}
+
 MINIORG_API void miniorg_fadeout(miniorg_context *ctx, miniorg_bool fadeout)
 {
     if (!ctx)
@@ -1340,6 +1378,13 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
             /* Melody sounds */
             for (i = 0; i < MINIORG_MELODY_CHANNEL_COUNT; ++i)
             {
+#ifndef MINIORG_EMULATE_CS
+                if (ctx->melody_channels[i].muted)
+                {
+                    continue;
+                }
+#endif
+
                 for (j = 0; j < MINIORG_OCTAVE_COUNT; ++j)
                 {
                     miniorg_sound_render(&ctx->melody_channels[i].sounds[j][0], buffer, next_samples);
@@ -1350,10 +1395,16 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
             /* Percussion sounds */
 #ifdef MINIORG_EMULATE_CS
             for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT && i < 6; ++i)
+            {
 #else
             for (i = 0; i < MINIORG_PERCUSSION_CHANNEL_COUNT; ++i)
-#endif
             {
+                if (ctx->percussion_channels[i].muted)
+                {
+                    continue;
+                }
+#endif
+
                 miniorg_sound_render(&ctx->percussion_channels[i].sound, buffer, next_samples);
             }
 #ifndef MINIORG_EMULATE_CS
