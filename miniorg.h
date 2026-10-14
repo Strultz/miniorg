@@ -723,6 +723,7 @@ MINIORG_PRIVATE void miniorg_init_sound(miniorg_sound *sound, const void *data, 
     sound->target_volume_left = sound->volume_left;
     sound->target_volume_right = sound->volume_right;
     sound->volume_ticks = 0;
+    sound->played_before = MINIORG_FALSE;
 #endif
 
 #if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
