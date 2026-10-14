@@ -417,8 +417,8 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
 
         if (sound->volume_ticks > 0)
         {
-            sound->volume_left += (sound->target_volume_left - sound->volume_left) / (miniorg_int32) sound->volume_ticks;
-            sound->volume_right += (sound->target_volume_right - sound->volume_right) / (miniorg_int32) sound->volume_ticks;
+            sound->volume_left += (miniorg_uint16) ((sound->target_volume_left - sound->volume_left) / (miniorg_int32) sound->volume_ticks);
+            sound->volume_right += (miniorg_uint16) ((sound->target_volume_right - sound->volume_right) / (miniorg_int32) sound->volume_ticks);
 
             --sound->volume_ticks;
         }
@@ -762,7 +762,7 @@ MINIORG_PRIVATE void miniorg_init_channels(miniorg_context *ctx)
             loops = 1;
             if (ctx->song.channels[channel].pizzicato)
             {
-                loops = 4 + i * 4;
+                loops = (miniorg_uint16) (4 + i * 4);
             }
 
             /* Init sound data */
@@ -1057,7 +1057,7 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
     ctx->song.comments.name[0] = '\0';
     ctx->song.comments.artist[0] = '\0';
     ctx->song.comments.version[0] = '\0';
-    ctx->song.comments.text = (void *) 0;
+    ctx->song.comments.text = (char *) 0;
     ctx->song.comments.open_comments = MINIORG_FALSE;
 
     /* Note, user BETTER NOT FREE soundbank_data!!!! We still read from it as long as this context is active */
@@ -1155,7 +1155,7 @@ MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint
     ctx->song.comments.name[0] = '\0';
     ctx->song.comments.artist[0] = '\0';
     ctx->song.comments.version[0] = '\0';
-    ctx->song.comments.text = (void *) 0;
+    ctx->song.comments.text = (char *) 0;
     ctx->song.comments.open_comments = MINIORG_FALSE;
 
     if (offset + 6 < song_size && (miniorg_uint32) MINIORG_READ_32(&song_data[offset]) == 0x4D334D4F && song_data[offset + 4] == 0x44) /* OM3MD */
@@ -1418,8 +1418,8 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
             miniorg_int32 mix_l = buffer[i * 2 + 0];
             miniorg_int32 mix_r = buffer[i * 2 + 1];
 
-            output_ptr[i * 2 + 0] = mix_l < -0x8000 ? -0x8000 : mix_l > 0x7FFF ? 0x7FFF : mix_l;
-            output_ptr[i * 2 + 1] = mix_r < -0x8000 ? -0x8000 : mix_r > 0x7FFF ? 0x7FFF : mix_r;
+            output_ptr[i * 2 + 0] = (miniorg_int16) (mix_l < -0x8000 ? -0x8000 : mix_l > 0x7FFF ? 0x7FFF : mix_l);
+            output_ptr[i * 2 + 1] = (miniorg_int16) (mix_r < -0x8000 ? -0x8000 : mix_r > 0x7FFF ? 0x7FFF : mix_r);
         }
 
         samples -= next_samples;
