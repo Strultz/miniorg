@@ -55,6 +55,7 @@ There are some extra preprocessor definitions you can define to change the funct
 - Define `MINIORG_FAST_INTERPOLATION` to use a faster interpolation algorithm (faster, but results in worse sound quality).
 - Define `MINIORG_NO_INTERPOLATION` to disable interpolation entirely (faster, but results in very poor sound quality).
 - Define `MINIORG_NO_VOLUME_RAMP` to disable ramping for volume changes (faster, but results in a popping noise when volume changes).
+- Define `MINIORG_EXACT_TIMING` to disable the DirectSound 10ms timing quantization.
 
 You must make sure the definitions are consistent each time the library is `#include`d.
 It is recommended to define them in your compiler flags (as in `-DMINIORG_...`).
@@ -209,6 +210,9 @@ typedef struct
     miniorg_uint16 volume_left;
     miniorg_uint16 volume_right;
 
+#ifndef MINIORG_EXACT_TIMING
+    miniorg_bool play_started;
+#endif
 #ifndef MINIORG_NO_VOLUME_RAMP
     miniorg_uint16 target_volume_left;
     miniorg_uint16 target_volume_right;
@@ -278,6 +282,9 @@ typedef struct
 
     miniorg_uint32 sample_rate;
     miniorg_uint32 tick_timer;
+#ifndef MINIORG_EXACT_TIMING
+    miniorg_uint32 samples_passed;
+#endif
 
     miniorg_uint8 org_volume;
     miniorg_bool org_fadeout;
@@ -411,6 +418,10 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
             break;
         }
 
+#ifndef MINIORG_EXACT_TIMING
+        sound->play_started = MINIORG_TRUE;
+#endif
+
         /* Volume ramp prevents a click when it changes */
 #ifndef MINIORG_NO_VOLUME_RAMP
         sound->played_before = MINIORG_TRUE;
@@ -524,6 +535,9 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
                             {
                                 sound->position = 0;
                                 sound->playing = MINIORG_FALSE;
+#ifndef MINIORG_EXACT_TIMING
+                                sound->play_started = MINIORG_FALSE;
+#endif
 
                                 sound->buffer[sound->buffer_position] = 0;
                                 sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE - 1;
@@ -560,6 +574,9 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
                 else
                 {
                     sound->playing = MINIORG_FALSE;
+#ifndef MINIORG_EXACT_TIMING
+                    sound->play_started = MINIORG_FALSE;
+#endif
                 }
             }
             else
@@ -576,6 +593,9 @@ MINIORG_PRIVATE void miniorg_stop_sound(miniorg_sound *sound)
     sound->playing = MINIORG_FALSE;
 #if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
     sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE;
+#endif
+#ifndef MINIORG_EXACT_TIMING
+    sound->play_started = MINIORG_FALSE;
 #endif
 }
 
@@ -599,8 +619,16 @@ MINIORG_PRIVATE void miniorg_play_sound(miniorg_sound *sound, miniorg_bool loopi
 #endif
     }
 
-    sound->playing = MINIORG_TRUE;
+#ifndef MINIORG_EXACT_TIMING
+    if (!sound->playing || sound->play_started)
+    {
+        sound->looping = looping;
+        sound->play_started = sound->playing;
+    }
+#else
     sound->looping = looping;
+#endif
+    sound->playing = MINIORG_TRUE;
 }
 
 MINIORG_PRIVATE void miniorg_set_sound_frequency(miniorg_sound *sound, miniorg_uint32 frequency)
@@ -712,6 +740,9 @@ MINIORG_PRIVATE void miniorg_init_sound(miniorg_sound *sound, const void *data, 
     sound->looping = MINIORG_FALSE;
     sound->loop_count = loop_count;
     sound->loops = 0;
+#ifndef MINIORG_EXACT_TIMING
+    sound->play_started = MINIORG_FALSE;
+#endif
 
     sound->position = 0;
     sound->sub_position = 0;
@@ -969,8 +1000,6 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
     {
         miniorg_seek(ctx, ctx->song.repeat_start);
     }
-
-    ctx->tick_timer += ctx->sample_rate * ctx->song.tempo_ms / 1000;
 }
 
 /* Api */
@@ -1049,6 +1078,9 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
     ctx->play_position = 0;
     ctx->sample_rate = rate;
     ctx->tick_timer = 0;
+#ifndef MINIORG_EXACT_TIMING
+    ctx->samples_passed = 0;
+#endif
     ctx->paused = MINIORG_FALSE;
 
     ctx->org_fadeout = MINIORG_FALSE;
@@ -1219,6 +1251,9 @@ done:
 #else
     ctx->tick_timer = 0;
 #endif
+#ifndef MINIORG_EXACT_TIMING
+    ctx->samples_passed = 0;
+#endif
 
     ctx->org_fadeout = MINIORG_FALSE;
     ctx->org_volume = 50;
@@ -1367,7 +1402,23 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
         {
             if (ctx->tick_timer == 0)
             {
+                miniorg_uint32 tick_time = ctx->sample_rate * ctx->song.tempo_ms / 1000;
+
+#ifdef MINIORG_EXACT_TIMING
                 miniorg_tick_player(ctx);
+                ctx->tick_timer += tick_time;
+#else
+                ctx->samples_passed += ctx->sample_rate / 100;
+
+                while (ctx->samples_passed >= tick_time)
+                {
+                    miniorg_tick_player(ctx);
+
+                    ctx->samples_passed -= tick_time;
+                }
+
+                ctx->tick_timer += ctx->sample_rate / 100; /* 10 milliseconds */
+#endif
             }
 
             ctx->tick_timer -= next_samples;
