@@ -1248,11 +1248,14 @@ done:
     miniorg_seek(ctx, 0);
 #ifdef MINIORG_EMULATE_CS
     ctx->tick_timer = ctx->sample_rate * ctx->song.tempo_ms / 1000;
-#else
-    ctx->tick_timer = 0;
-#endif
 #ifndef MINIORG_EXACT_TIMING
     ctx->samples_passed = 0;
+#endif
+#else
+    ctx->tick_timer = 0;
+#ifndef MINIORG_EXACT_TIMING
+    ctx->samples_passed = ctx->sample_rate * ctx->song.tempo_ms / 1000;
+#endif
 #endif
 
     ctx->org_fadeout = MINIORG_FALSE;
