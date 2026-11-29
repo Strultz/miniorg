@@ -283,7 +283,7 @@ typedef struct
     miniorg_uint32 sample_rate;
     miniorg_uint32 tick_timer;
 #ifndef MINIORG_EXACT_TIMING
-    miniorg_uint32 samples_passed;
+    miniorg_uint32 ms_passed;
 #endif
 
     miniorg_uint8 org_volume;
@@ -315,6 +315,16 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
  * @returns Success/failure status; see miniorg_result enum for possible values
 **/
 MINIORG_API miniorg_result miniorg_read(miniorg_context *ctx, const miniorg_uint8 *song_data, miniorg_uint32 song_size);
+
+/**
+ * Gets the length in samples of the current song.
+ *
+ * @param ctx Pointer to the miniorg_context structure
+ * @param plays Number of times to play the song. 0 will only include the intro
+ *
+ * @returns Sample count, or 0 on error
+**/
+MINIORG_API miniorg_uint32 miniorg_length(miniorg_context *ctx, miniorg_uint32 plays);
 
 /**
  * Sets the current song position.
@@ -1079,7 +1089,7 @@ MINIORG_API miniorg_result miniorg_init(miniorg_context *ctx, const miniorg_uint
     ctx->sample_rate = rate;
     ctx->tick_timer = 0;
 #ifndef MINIORG_EXACT_TIMING
-    ctx->samples_passed = 0;
+    ctx->ms_passed = 0;
 #endif
     ctx->paused = MINIORG_FALSE;
 
@@ -1246,15 +1256,22 @@ done:
 
     /* Reset playback */
     miniorg_seek(ctx, 0);
+
+#ifdef MINIORG_EXACT_TIMING
 #ifdef MINIORG_EMULATE_CS
-    ctx->tick_timer = ctx->sample_rate * ctx->song.tempo_ms / 1000;
-#ifndef MINIORG_EXACT_TIMING
-    ctx->samples_passed = 0;
-#endif
+    ctx->tick_timer = ((ctx->song.tempo_ms - 1) / 10 * 10) * ctx->sample_rate / 1000;
+    ctx->ms_passed = 0;
 #else
     ctx->tick_timer = 0;
-#ifndef MINIORG_EXACT_TIMING
-    ctx->samples_passed = ctx->sample_rate * ctx->song.tempo_ms / 1000;
+    ctx->ms_passed = 0;
+#endif
+#else
+#ifdef MINIORG_EMULATE_CS
+    ctx->tick_timer = 0;
+    ctx->ms_passed = 0;
+#else
+    ctx->tick_timer = 0;
+    ctx->ms_passed = (ctx->song.tempo_ms - 1) / 10 * 10;
 #endif
 #endif
 
@@ -1262,6 +1279,41 @@ done:
     ctx->org_volume = 50;
 
     return MINIORG_RESULT_SUCCESS;
+}
+
+MINIORG_API miniorg_uint32 miniorg_length(miniorg_context *ctx, miniorg_uint32 plays)
+{
+    miniorg_uint32 repeat;
+#ifndef MINIORG_EXACT_TIMING
+    miniorg_uint32 total_ms;
+#endif
+
+    if (!ctx)
+    {
+        return 0;
+    }
+
+    repeat = ctx->song.repeat_start + (ctx->song.repeat_end - ctx->song.repeat_start) * plays;
+    if (repeat == 0)
+    {
+        return 0;
+    }
+
+#ifdef MINIORG_EXACT_TIMING
+#ifdef MINIORG_EMULATE_CS
+    ++repeat;
+#endif
+    return repeat * (ctx->song.tempo_ms * ctx->sample_rate / 1000);
+#else
+    ++repeat;
+    total_ms = (ctx->song.tempo_ms * repeat - 1) / 10 * 10;
+
+#ifndef MINIORG_EMULATE_CS
+    total_ms -= (ctx->song.tempo_ms - 1) / 10 * 10;
+#endif
+
+    return (total_ms / 10) * (ctx->sample_rate / 100);
+#endif
 }
 
 MINIORG_API void miniorg_seek(miniorg_context *ctx, miniorg_int32 position)
@@ -1405,19 +1457,17 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
         {
             if (ctx->tick_timer == 0)
             {
-                miniorg_uint32 tick_time = ctx->sample_rate * ctx->song.tempo_ms / 1000;
-
 #ifdef MINIORG_EXACT_TIMING
                 miniorg_tick_player(ctx);
-                ctx->tick_timer += tick_time;
+                ctx->tick_timer += ctx->sample_rate * ctx->song.tempo_ms / 1000;
 #else
-                ctx->samples_passed += ctx->sample_rate / 100;
+                ctx->ms_passed += 10;
 
-                while (ctx->samples_passed >= tick_time)
+                while (ctx->ms_passed >= ctx->song.tempo_ms)
                 {
                     miniorg_tick_player(ctx);
 
-                    ctx->samples_passed -= tick_time;
+                    ctx->ms_passed -= ctx->song.tempo_ms;
                 }
 
                 ctx->tick_timer += ctx->sample_rate / 100; /* 10 milliseconds */
