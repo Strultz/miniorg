@@ -884,8 +884,8 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
                     for (j = 0; j < 2; ++j)
                     {
                         miniorg_set_sound_frequency(&ctx->melody_channels[channel].sounds[i][j],
-                                (ctx->melody_channels[channel].sounds[i][j].sample_size * frequency_table[ctx->melody_channels[channel].pitch % 12] * (1 << i))
-                                / 8 + (ctx->song.channels[channel].finetune - 1000));
+                                ((ctx->melody_channels[channel].sounds[i][j].sample_size * frequency_table[ctx->melody_channels[channel].pitch % 12] * (1 << i))
+                                >> 3) + (ctx->song.channels[channel].finetune - 1000));
                     }
                 }
 
@@ -1270,8 +1270,19 @@ done:
     ctx->tick_timer = 0;
     ctx->ms_passed = 0;
 #else
-    ctx->tick_timer = 0;
+    i = ((ctx->play_position % 10) * (ctx->song.tempo_ms % 10)) % 10;
+
+    if (ctx->song.tempo_ms >= 10)
+    {
+        ctx->ms_passed = (ctx->song.tempo_ms + 9) - ((ctx->song.tempo_ms + 9 + i) % 10);
+    }
+    else
+    {
+        ctx->ms_passed = (i == 0) ? 10 : (10 - i);
+    }
+
     ctx->ms_passed = (ctx->song.tempo_ms - 1) / 10 * 10;
+    ctx->tick_timer = 0;
 #endif
 #endif
 
@@ -1306,10 +1317,10 @@ MINIORG_API miniorg_uint32 miniorg_length(miniorg_context *ctx, miniorg_uint32 p
     return repeat * (ctx->song.tempo_ms * ctx->sample_rate / 1000);
 #else
     ++repeat;
-    total_ms = (ctx->song.tempo_ms * repeat - 1) / 10 * 10;
+    total_ms = (ctx->song.tempo_ms * repeat + 9) / 10 * 10;
 
 #ifndef MINIORG_EMULATE_CS
-    total_ms -= (ctx->song.tempo_ms - 1) / 10 * 10;
+    total_ms -= (ctx->song.tempo_ms + 9) / 10 * 10;
 #endif
 
     return (total_ms / 10) * (ctx->sample_rate / 100);
@@ -1439,12 +1450,12 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
     }
 
     /* We output s16 * 2 for each sample */
-    samples = size / 4;
+    samples = size >> 2;
     output_ptr = output;
 
     while (samples > 0)
     {
-        miniorg_uint32 next_samples = MINIORG_MIN(samples, MINIORG_MIN(ctx->tick_timer, MINIORG_SCRATCH_LENGTH / 2));
+        miniorg_uint32 next_samples = MINIORG_MIN(samples, MINIORG_MIN(ctx->tick_timer, MINIORG_SCRATCH_LENGTH >> 1));
 
         for (i = 0; i < next_samples; ++i)
         {
@@ -1461,8 +1472,6 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
                 miniorg_tick_player(ctx);
                 ctx->tick_timer += ctx->sample_rate * ctx->song.tempo_ms / 1000;
 #else
-                ctx->ms_passed += 10;
-
                 while (ctx->ms_passed >= ctx->song.tempo_ms)
                 {
                     miniorg_tick_player(ctx);
@@ -1470,6 +1479,7 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
                     ctx->ms_passed -= ctx->song.tempo_ms;
                 }
 
+                ctx->ms_passed += 10;
                 ctx->tick_timer += ctx->sample_rate / 100; /* 10 milliseconds */
 #endif
             }
