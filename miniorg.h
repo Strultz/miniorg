@@ -71,29 +71,29 @@ extern "C" {
 #endif
 
 #ifndef MINIORG_API
-    #define MINIORG_API extern
+#  define MINIORG_API extern
 #endif
 
 #ifndef MINIORG_PRIVATE
-    #define MINIORG_PRIVATE static
+#  define MINIORG_PRIVATE static
 #endif
 
 /* Types */
 #ifdef MINIORG_USE_STDINT
-    #include <stdint.h>
-    typedef int8_t   miniorg_int8;
-    typedef uint8_t  miniorg_uint8;
-    typedef int16_t  miniorg_int16;
-    typedef uint16_t miniorg_uint16;
-    typedef int32_t  miniorg_int32;
-    typedef uint32_t miniorg_uint32;
+#  include <stdint.h>
+typedef int8_t   miniorg_int8;
+typedef uint8_t  miniorg_uint8;
+typedef int16_t  miniorg_int16;
+typedef uint16_t miniorg_uint16;
+typedef int32_t  miniorg_int32;
+typedef uint32_t miniorg_uint32;
 #else
-    typedef signed   char  miniorg_int8;
-    typedef unsigned char  miniorg_uint8;
-    typedef signed   short miniorg_int16;
-    typedef unsigned short miniorg_uint16;
-    typedef signed   long  miniorg_int32;
-    typedef unsigned long  miniorg_uint32;
+typedef signed   char  miniorg_int8;
+typedef unsigned char  miniorg_uint8;
+typedef signed   short miniorg_int16;
+typedef unsigned short miniorg_uint16;
+typedef signed   long  miniorg_int32;
+typedef unsigned long  miniorg_uint32;
 #endif
 
 typedef miniorg_uint8 miniorg_bool;
@@ -128,7 +128,7 @@ typedef char miniorg_char;
 #define MINIORG_COMMENT_FIELD_LENGTH        0x20
 
 #ifndef MINIORG_SCRATCH_LENGTH
-    #define MINIORG_SCRATCH_LENGTH          0x400 /* Results in 4 * 1024 = 4 KB */
+#  define MINIORG_SCRATCH_LENGTH          0x400 /* Results in 4 * 1024 = 4 KB */
 #endif
 
 /* Structs */
@@ -392,9 +392,9 @@ MINIORG_API miniorg_result miniorg_render(miniorg_context *ctx, miniorg_int16 *o
 #define MINIORG_MIN(X, Y) ((X) < (Y) ? (X) : (Y))
 
 #ifdef __GNUC__
-    #define MINIORG_HOT __attribute__((hot))
+#  define MINIORG_HOT __attribute__((hot))
 #else
-    #define MINIORG_HOT
+#  define MINIORG_HOT
 #endif
 
 MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, miniorg_int32 *output, miniorg_uint32 output_count)
@@ -477,12 +477,12 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
 #else
         margin = sound->buffer_position - 2;
 
-#define MINIORG_MOD_CLAMP(a, x, y) ((a) >= (x) ? (a) - (x) : ((a) < (y) ? ((a) - (y)) + (x) : (a)))
+#  define MINIORG_MOD_CLAMP(a, x, y) ((a) >= (x) ? (a) - (x) : ((a) < (y) ? ((a) - (y)) + (x) : (a)))
         sample_a = sound->buffer[MINIORG_MOD_CLAMP(margin - 1, MINIORG_SOUND_BUFFER_SIZE, 0)];
         sample_b = sound->buffer[MINIORG_MOD_CLAMP(margin,     MINIORG_SOUND_BUFFER_SIZE, 0)];
         sample_c = sound->buffer[MINIORG_MOD_CLAMP(margin + 1, MINIORG_SOUND_BUFFER_SIZE, 0)];
         sample_d = sound->buffer[MINIORG_MOD_CLAMP(margin + 2, MINIORG_SOUND_BUFFER_SIZE, 0)];
-#undef MINIORG_MOD_CLAMP
+#  undef MINIORG_MOD_CLAMP
 
         c0 = sample_b;
         c1 = ((miniorg_int32) sample_c * 65536 >> 16) - ((miniorg_int32) sample_a * 21845 >> 16)
@@ -494,9 +494,9 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
         t1 = (t0 * t0) >> 16;
         t2 = (t1 * t0) >> 16;
 
-#define MINIORG_MUL(c, t) ((((c) >> 16) * (t)) + (((c) & 0xFFFF) * (t) >> 16))
+#  define MINIORG_MUL(c, t) ((((c) >> 16) * (t)) + (((c) & 0xFFFF) * (t) >> 16))
         sample = MINIORG_MUL(c3, t2) + MINIORG_MUL(c2, t1) + MINIORG_MUL(c1, t0) + c0;
-#undef MINIORG_MUL
+#  undef MINIORG_MUL
 #endif
         /* Mix and write out */
         output[i * 2 + 0] += (sample * sound->volume_left) >> 15;
@@ -545,9 +545,9 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
                             {
                                 sound->position = 0;
                                 sound->playing = MINIORG_FALSE;
-#ifndef MINIORG_EXACT_TIMING
+#  ifndef MINIORG_EXACT_TIMING
                                 sound->play_started = MINIORG_FALSE;
-#endif
+#  endif
 
                                 sound->buffer[sound->buffer_position] = 0;
                                 sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE - 1;
@@ -571,9 +571,9 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
         if (sound->position >= sound->sample_size)
         {
             ++sound->loops;
-#if !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
+#  if !defined(MINIORG_NO_INTERPOLATION) && defined(MINIORG_FAST_INTERPOLATION)
             sound->has_looped = MINIORG_TRUE;
-#endif
+#  endif
             if (sound->loops >= sound->loop_count)
             {
                 sound->loops = 0;
@@ -584,9 +584,9 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
                 else
                 {
                     sound->playing = MINIORG_FALSE;
-#ifndef MINIORG_EXACT_TIMING
+#  ifndef MINIORG_EXACT_TIMING
                     sound->play_started = MINIORG_FALSE;
-#endif
+#  endif
                 }
             }
             else
@@ -1258,18 +1258,18 @@ done:
     miniorg_seek(ctx, 0);
 
 #ifdef MINIORG_EXACT_TIMING
-#ifdef MINIORG_EMULATE_CS
+#  ifdef MINIORG_EMULATE_CS
     ctx->tick_timer = ((ctx->song.tempo_ms - 1) / 10 * 10) * ctx->sample_rate / 1000;
     ctx->ms_passed = 0;
-#else
+#  else
     ctx->tick_timer = 0;
     ctx->ms_passed = 0;
-#endif
+#  endif
 #else
-#ifdef MINIORG_EMULATE_CS
+#  ifdef MINIORG_EMULATE_CS
     ctx->tick_timer = 0;
     ctx->ms_passed = 0;
-#else
+#  else
     i = ((ctx->play_position % 10) * (ctx->song.tempo_ms % 10)) % 10;
 
     if (ctx->song.tempo_ms >= 10)
@@ -1283,7 +1283,7 @@ done:
 
     ctx->ms_passed = (ctx->song.tempo_ms - 1) / 10 * 10;
     ctx->tick_timer = 0;
-#endif
+#  endif
 #endif
 
     ctx->org_fadeout = MINIORG_FALSE;
@@ -1311,17 +1311,17 @@ MINIORG_API miniorg_uint32 miniorg_length(miniorg_context *ctx, miniorg_uint32 p
     }
 
 #ifdef MINIORG_EXACT_TIMING
-#ifdef MINIORG_EMULATE_CS
+#  ifdef MINIORG_EMULATE_CS
     ++repeat;
-#endif
+#  endif
     return repeat * (ctx->song.tempo_ms * ctx->sample_rate / 1000);
 #else
     ++repeat;
     total_ms = (ctx->song.tempo_ms * repeat + 9) / 10 * 10;
 
-#ifndef MINIORG_EMULATE_CS
+#  ifndef MINIORG_EMULATE_CS
     total_ms -= (ctx->song.tempo_ms + 9) / 10 * 10;
-#endif
+#  endif
 
     return (total_ms / 10) * (ctx->sample_rate / 100);
 #endif
