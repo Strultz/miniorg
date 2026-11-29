@@ -1,4 +1,4 @@
-/* miniorg v1.1.0-dev
+/* miniorg v1.1.0
 
 # miniorg
 
