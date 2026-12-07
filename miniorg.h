@@ -1,4 +1,4 @@
-/* miniorg v1.1.0
+/* miniorg v1.1.1
 
 # miniorg
 
@@ -70,6 +70,9 @@ See bottom of file for license information.
 extern "C" {
 #endif
 
+#define MINIORG_VERSION 101010
+#define MINIORG_VERSION_STRING "v1.1.1"
+
 #ifndef MINIORG_API
 #  define MINIORG_API extern
 #endif
@@ -88,12 +91,34 @@ typedef uint16_t miniorg_uint16;
 typedef int32_t  miniorg_int32;
 typedef uint32_t miniorg_uint32;
 #else
+#  include <limits.h>
+#  if UCHAR_MAX == 0xFFU
 typedef signed   char  miniorg_int8;
 typedef unsigned char  miniorg_uint8;
+#  else
+#    error "No 8-bit integer type is available on this platform"
+#  endif
+#  if USHRT_MAX == 0xFFFFU
 typedef signed   short miniorg_int16;
 typedef unsigned short miniorg_uint16;
+#  elif UINT_MAX == 0xFFFFU
+typedef signed   int   miniorg_int16;
+typedef unsigned int   miniorg_uint16;
+#  else
+#    error "No 16-bit integer type is available on this platform"
+#  endif
+#  if UINT_MAX == 0xFFFFFFFFUL
+typedef signed   int   miniorg_int32;
+typedef unsigned int   miniorg_uint32;
+#  elif ULONG_MAX == 0xFFFFFFFFUL
 typedef signed   long  miniorg_int32;
 typedef unsigned long  miniorg_uint32;
+#  elif USHRT_MAX == 0xFFFFFFFFUL
+typedef signed   short miniorg_int32;
+typedef unsigned short miniorg_uint32;
+#  else
+#    error "No 32-bit integer type is available on this platform"
+#  endif
 #endif
 
 typedef miniorg_uint8 miniorg_bool;
@@ -600,13 +625,16 @@ MINIORG_HOT MINIORG_PRIVATE void miniorg_sound_render(miniorg_sound *sound, mini
 
 MINIORG_PRIVATE void miniorg_stop_sound(miniorg_sound *sound)
 {
-    sound->playing = MINIORG_FALSE;
-#if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
-    sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE;
-#endif
-#ifndef MINIORG_EXACT_TIMING
-    sound->play_started = MINIORG_FALSE;
-#endif
+    if (sound->playing)
+    {
+        sound->playing = MINIORG_FALSE;
+    #if !defined(MINIORG_NO_INTERPOLATION) && !defined(MINIORG_FAST_INTERPOLATION)
+        sound->silence_timer = MINIORG_SOUND_BUFFER_SIZE;
+    #endif
+    #ifndef MINIORG_EXACT_TIMING
+        sound->play_started = MINIORG_FALSE;
+    #endif
+    }
 }
 
 MINIORG_PRIVATE void miniorg_play_sound(miniorg_sound *sound, miniorg_bool looping)
@@ -879,7 +907,7 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
                 ctx->melody_channels[channel].ticks = ctx->song.channels[channel].event_length[index];
 
                 /* Set frequency */
-                for (i = 0; i < 8; ++i)
+                for (i = 0; i < MINIORG_OCTAVE_COUNT; ++i)
                 {
                     for (j = 0; j < 2; ++j)
                     {
@@ -930,14 +958,15 @@ MINIORG_PRIVATE void miniorg_tick_player(miniorg_context *ctx)
         /* Tick note length */
         if (ctx->melody_channels[channel].ticks == 0)
         {
-            if (ctx->melody_channels[channel].pitch != MINIORG_PROPERTY_NOT_USED
-#ifndef MINIORG_EMULATE_CS
-            && !ctx->song.channels[channel].pizzicato
-#endif
-            )
+            if (ctx->melody_channels[channel].pitch != MINIORG_PROPERTY_NOT_USED)
             {
-                /* Stop old sound */
-                miniorg_play_sound(&ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound], MINIORG_FALSE);
+#ifndef MINIORG_EMULATE_CS
+                if (!ctx->song.channels[channel].pizzicato)
+#endif
+                {
+                    /* Stop old sound */
+                    miniorg_play_sound(&ctx->melody_channels[channel].sounds[ctx->melody_channels[channel].pitch / 12][ctx->melody_channels[channel].alt_sound], MINIORG_FALSE);
+                }
 
                 ctx->melody_channels[channel].pitch = MINIORG_PROPERTY_NOT_USED;
             }
@@ -1260,10 +1289,8 @@ done:
 #ifdef MINIORG_EXACT_TIMING
 #  ifdef MINIORG_EMULATE_CS
     ctx->tick_timer = ((ctx->song.tempo_ms - 1) / 10 * 10) * ctx->sample_rate / 1000;
-    ctx->ms_passed = 0;
 #  else
     ctx->tick_timer = 0;
-    ctx->ms_passed = 0;
 #  endif
 #else
 #  ifdef MINIORG_EMULATE_CS
